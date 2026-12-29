@@ -169,7 +169,7 @@ So, since 2026-12-08 (`DrillsAll` `belt_*`, switches on `Drills`):
   (`belt_adv_stop`): 10 -> 20 of 64 at the gate (A falls 25 -> 6, p 0.04). Standing B still goes over
   in about half of its episodes: the walk-in shoves it over whatever stand policy it runs.
 
-**The side grab** (`Drills.belt_side`, `$SUMO_BELT_SIDE`, off until its A/B; 2026-12-14; `sumo/belt_spots.py`).
+**The side grab** (`Drills.belt_side`, `$SUMO_BELT_SIDE`, 2026-12-14; lost belt_side2_cost and belt_side4_cost, deleted 2026-12-28 with `sumo/belt_spots.py`: git history).
 The label's spot was the front of the mawashi's end on the line toward A. On a big belly that spot is
 inside B's abdomen (a hand sphere there, B upright: giant 12-15 cm in, short_heavy 4-6, median 1-2), and
 B's own arms held forward cover the front on any body; the side and rear side (120-150 degrees round

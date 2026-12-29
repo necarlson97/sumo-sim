@@ -1629,7 +1629,7 @@ interference, stuck units, the head cost and the lunge's finish line. What's lef
 
 ## Re-reading the run A/Bs for behaviour (2026-12-06)
 
-Every run A/B since 2026-12-04 was read again with `docs/ab_testing.md`'s phase 1 question: did the change move the
+Every run A/B since 2026-12-04 was read again with `docs/ab_testing.md` (removed 2026-12-28 for `docs/trials.md`; `git show 05f2e61:docs/ab_testing.md`)'s phase 1 question: did the change move the
 behaviour it aimed at, whatever it cost the other stages? Two readings, both from data already on disk.
 
 **The hold speed per eval body** (`runs/probe/open/perbody_reread.py`: arm minus control, each of the 5 eval bodies,

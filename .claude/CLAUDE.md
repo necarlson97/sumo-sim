@@ -1096,7 +1096,7 @@ nearest collider surface, its class belt / trunk / arm / leg / head, and the cla
 (every segment's joint point and its velocity, in my heading frame), after the
 two-character papers (Won et al. 2021, SMPLOlympics, Zhang et al. 2023, Rhythm 2026). Layout `v16_self_segs`
 adds the same for my own body (`self_segs`: positions beside the joint angles, which
-Reda et al. 2020 found sped learning). A phase-1 A/B can train on a past rung (`ab_queue.py` spec
+Reda et al. 2020 found sped learning). A two-arm comparison can train on a past rung (`ab_queue.py` spec
 `from_run`, e.g. the run rung from `runs/median_run`). Switching a block on under a policy that trained with it
 off is safe: on `--init`, train.py zeroes the first-layer weights (gate, experts, critic) of every input that
 never varied (`silence_flat_inputs`: they never got a gradient, so they were still the random start, which moved
@@ -1148,20 +1148,23 @@ migrated once by distillation, the pre-migration code and policy kept on branch 
 `docs/gait_exploration.md`: the order of questions for a gait that plateaus below its gate (learner health and
 noise caps, what training asks and pays, the gate's failures split into launch and cruise, asked vs reached, forcing a
 channel on paired seeds), with the tools for each and what the run rung's 2026-12-05 plateau taught (A/B pitfalls
-included). Read it before A/B-ing a reward or help for a gait. Any A/B of a training change goes in three
-phases, each with its own rule written first (`docs/ab_testing.md`): does it bring about the behaviour (run-only
-arms, the target episode type, a metric that counts the behaviour even when the episode then fails, unhelped), what
-it costs the rest (full recipe, a guard against harm), and does it recover (promoted with a rollback point and a
-deadline). Run them through the A/B queue, `scripts\ab_queue.py` (`add SPEC`, `status`, `wait NAME` in the
-background to hear the verdict, `run --dry`): one at a time in the order queued, several sessions each waiting on
-their own; it stops and relaunches the ladder, promotes, and keeps probation. The ladder's `$SUMO_*` switches
-live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads it); an arm may set the ones in `ab_queue.SWITCHES`.
-A switch lives only while its A/B or probation is open. Once decided it is baked: its value made the code's and, in
-the same commit, the env read, the losing branch and its entry in `ab_queue.SWITCHES` deleted (the body's were,
-2026-12-22). Older runs then play under today's code; to replay one exactly, check out its run_info.json "commit"
-(train.py records it). A frozen policy is fed zeros on inputs it never saw vary (`FrozenPolicy.flat`), so an
-observation block added since it trained needs no switch either.
-Don't write new `runs/probe/open/*_ab_run.ps1` pipelines.
+included). Read it before trying a reward or help for a gait.
+
+**Changing training: trials** (`docs/trials.md`, since 2026-12-28; the three-phase A/Bs are gone). Every change we
+aren't sure of goes on the live run behind a `$SUMO_*` switch for N ladder chunks, judged against the rollback point
+(the snapshot when the switch went on) by a rule written first, `probation.py`: HARMED (the runner rolls the run and
+the switch back), HELPED (bake it: one commit, `bake: SUMO_X=V (trial NAME)`, value made the code's, env read,
+losing branch and `ab_queue.SWITCHES` entry deleted, goldens rewritten), NOT HELPED (switch and code deleted, policy
+kept). The rule has a helped test (the behaviour itself, unhelped, paired seeds, a bar ordinary training won't clear
+alone) and a harm guard (rehearsed stages pooled p < 0.01, the rung p < 0.05). A trial is a queue item,
+`"phase": "live"`: `scripts\ab_queue.py check|add SPEC`, `status`, `wait NAME --final` in the background (one at a
+time; the ladder never stops for it). Tell the session waiting on it what the verdict will say and when. The ladder's
+switches live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads
+it); `ab_queue.SWITCHES` lists only open trials'. Settings meant to stay are arguments or config, not switches.
+Older runs play under today's code; to replay one exactly, check out its run_info.json "commit" (train.py records
+it). A frozen policy is fed zeros on inputs it never saw vary (`FrozenPolicy.flat`), so an observation block added
+since it trained needs no switch either. Two-arm comparisons (the queue's `behaviour` / `cost` phases) only when a
+trial can't answer (docs/trials.md "When a trial isn't enough").
 
 ## Can the legs swing a run? (muscle limits)
 

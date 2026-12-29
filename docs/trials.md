@@ -1,0 +1,107 @@
+# Changing training: trials
+
+How a change to training (a reward term, a help, a dial, the dummy, the body, an observation block) goes in or
+comes out, since 2026-12-28. Every change we aren't sure of is a **trial**: it goes on the live run behind a switch,
+for a fixed number of ladder chunks, and a rule written beforehand says whether it helped, harmed, or did neither.
+Helped, it is baked into the code; harmed, it is rolled back; neither, it is deleted. No switch outlives its trial.
+
+## What a trial can and can't tell you
+
+A trial compares the live policy after the window with the live policy before it (the **rollback point**: the
+snapshot the runner keeps when the switch goes on), on the same seeds. So it answers:
+
+- **Does the live run carry on better with the change than without it?** Yes: two particular policies, paired seeds,
+  precise. That is what deciding to keep a change needs.
+- **Did it bring about the behaviour it was for?** Yes, if the rule measures that behaviour directly (below).
+- **Did it hurt the rest?** Yes, as a guard on the rehearsed stages and the rung.
+
+And it can't:
+
+- **Say the change helps in general**, on another run or another rung. The noise there is the spread between training
+  runs, and a trial is one run. A verdict is about this run.
+- **Separate the change from the run's own drift.** No control trains alongside, so whatever ordinary training does in
+  the window counts for the change. A helped test needs a bar training alone wouldn't clear in that time.
+- **Pull apart two changes made in the same window.** One trial runs at a time (the queue sees to it), but code edits
+  brought in by restart-at-save during a trial count toward its verdict too. Edits that don't touch what the trial
+  measures are fine; an edit to the same behaviour waits, or becomes the next trial.
+- **See small effects.** Variants flip 30-45% of paired seeds, so a 15-point difference needs ~128-150 paired seeds
+  (`probe_stats.py` sizes it); 16 seeds only show ~35 points.
+
+## Writing a trial
+
+1. **The switch.** The change reads one `$SUMO_*` variable in the code it changes, off when unset, and the name goes
+   in `ab_queue.SWITCHES` with a one-line comment. The comment beside the code says what it does and why (the probe
+   that motivated it).
+2. **The rule**, `probation.py` beside the spec, written before any results. It reads the results file
+   (`sumo/ab.py`: `ab.load`, `ab.pooled`, `ab.flips`, `ab.paired`, `ab.worse`; rows `rollback` and `now`) and prints one
+   JSON object with:
+   - `keep`: not harmed (the runner keeps the live policy and the switch; `false` rolls both back);
+   - `helped`: bake it;
+   - `verdict` (`HARMED`, `HELPED` or `NOT HELPED`) and `why`, one line with the numbers.
+3. **The spec**: `"phase": "live"`, the `switches`, `evals` (the rung and every rehearsed stage, for the guard),
+   `probes` (scripts that write per-episode JSON, `{model}` and `{out}` filled in, run on both rows), and
+   `"probation": {"chunks": N, "decide": "probation.py"}`. `ab_queue.py check SPEC` validates it, `add SPEC` queues it.
+4. **Tell whoever is waiting**: what the verdict will say and when (`ab_queue.py wait NAME --final`).
+
+`runs/ab_queue/strike_pick_gap_trial/` and `runs/ab_queue/pull_power/` are worked examples.
+
+### Which settings for which question
+
+| Question | Measure | Episodes | Window |
+|---|---|---|---|
+| Does it bring about a behaviour (a swing close in, a pull that snaps, bent elbows)? | The behaviour itself, counted whether or not the episode then fails, on the target episode type, unhelped (`stroke_probe.py`, `lock_check.py`) | 100+ paired episodes, or per-stroke rates with a bootstrap over episodes | Enough steps on that type for training to move it: about the steps an old A/B arm got (5M on the rung alone is ~2 chunks of the full recipe) |
+| Does a failing type start winning? | That type's success, unhelped, gate dials (`pull_probe.py`) | 150+ paired episodes when the base rate is low | 2-4 chunks |
+| Did it harm the rest? (every trial) | Rehearsed stages pooled at McNemar p < 0.01, the rung alone at p < 0.05, against the rollback point | The evals' own | The trial's |
+| Is a body or cost change worth it on form alone? | The form measure (`body_audit.py`, `lock_check.py`), with the harm guard | As above | 4 chunks: a new regime falls more until it learns to catch itself |
+
+- **Unhelped episodes only** for a helped test. A helped episode shows you the help, not what the policy learned.
+- **A metric that can't be gamed**: a lunge into a fall isn't speed; a dive onto B isn't a lift.
+- **A bar ordinary training won't clear alone** in the window: a minimum effect (+4 points, +0.05) as well as 2
+  standard errors.
+- **Longer windows cost nothing on the ladder** (it trains on either way) but hold the next trial back. Pick the
+  shortest window the behaviour needs.
+
+## Verdicts
+
+- **HARMED**: the runner archives the live run, puts the rollback point back and takes the switch off. The session
+  that asked decides what next.
+- **HELPED**: bake it in one commit, `bake: SUMO_X=V (trial NAME)`: the value becomes the code's, the environment read,
+  the losing branch and the `SWITCHES` entry deleted, the goldens it changes rewritten (`tests/golden.py --update -k`),
+  and the comment beside the code saying when and on what evidence. A later doubt is a `git revert` of that commit.
+- **NOT HELPED**: the switch comes off (`ab_queue.py switches SUMO_X=`) and its code is deleted in one commit; the live
+  policy is kept (it wasn't harmed). The losing idea is in git history.
+
+The runner only acts on `keep`; baking or deleting is a session's job, and nothing should start the next trial's
+switch work while a decided switch is still in the code.
+
+## The switches
+
+`ab_queue.SWITCHES` lists only open trials' switches; `runs/ab_queue/switches.json` holds their live values
+(`ab_queue.py switches [VAR=VALUE]`), which every process importing `sumo` and the ladder read. Settings meant to stay
+are arguments or config, not switches: `train.py --envs-per-proc` (was `$SUMO_ENVS_PER_PROC`), `$SUMO_DUMMY_DIR` and
+`$SUMO_GAIT_SET` (tools for other folders and gait work, read where they're used, not set by trials).
+
+## When a trial isn't enough
+
+Before-and-after can't judge a change the old policy can't be fairly compared against (a large body change, a new
+observation the old policy never saw), or one whose effect would be lost in a window's drift. Then train the
+alternatives side by side from the same snapshot and compare them on paired seeds. The queue's two-arm phases
+(`"phase": "behaviour"` / `"cost"`) still do that, one arm after the other with the ladder stopped; use them only when
+a trial can't answer, and say why in the spec.
+
+## Why not A/B tests, and why not EVOP
+
+Until 2026-12-28 every change went through a three-phase A/B (does it bring about the behaviour, what does it cost,
+does it recover): arms trained one after the other with the ladder stopped, then a probation. Every other training
+change waited, for a day or more, since anything landing mid-test would favour one arm. And the A/Bs answered less
+than they seemed to: one run per arm compares two policies, not two recipes, so they settled which policy to continue
+from and dressed it as "does the change help". A trial asks the first question directly and keeps the ladder moving.
+
+Evolutionary Operation (Box, 1957) was the model considered next: deliberate small changes on the running process, in a
+factorial pattern, each cycle carrying its own concurrent control. Trials share its spirit (never stop the line,
+small changes, evidence built up as it runs) but not its design: we have one run and compare before with after, as a
+staged rollout or a probation with a rule fixed in advance does. Concurrent controls would mean training a second run
+alongside, which is what the two-arm phases above do when a trial can't answer.
+
+The A/B process as it ran (`docs/ab_testing.md`) and the EVOP plan written on the way here (`docs/evop.md`) are in
+commit 05f2e61; `git show 05f2e61:docs/ab_testing.md` reads the former.

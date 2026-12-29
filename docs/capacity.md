@@ -184,7 +184,7 @@ recruit them, and whether that then shows in the gates, this A/B is too short to
 
 ## New inputs on an old net: two brakes (2026-12-09)
 
-The opponent and own-skeleton A/Bs (`opp_sense`, `self_segs_run`, `docs/ab_testing.md`) both failed phase 1, and
+The opponent and own-skeleton A/Bs (`opp_sense`, `self_segs_run`, `docs/ab_testing.md` (removed 2026-12-28 for `docs/trials.md`; `git show 05f2e61:docs/ab_testing.md`)) both failed phase 1, and
 neither could have passed: after 5-10 M steps the first layer's weight on the new blocks was ~0.02 per input
 (`runs/probe/open/input_weights.py MODEL OUT`), against 1-15 on the blocks the policy leans on (hands 1.4, the older
 opponent block `opp_body` 0.22). Two causes, both general:

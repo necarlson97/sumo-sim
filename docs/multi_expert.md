@@ -317,7 +317,7 @@ Compute: ~2-3 h a student.
 ### 5. Fertility: does it learn better than the teacher?
 
 This is the reason for the migration. It runs through the A/B queue, with its rules written first
-(`docs/ab_testing.md`).
+(`docs/ab_testing.md` (removed 2026-12-28 for `docs/trials.md`; `git show 05f2e61:docs/ab_testing.md`)).
 
 | arm | what |
 |---|---|

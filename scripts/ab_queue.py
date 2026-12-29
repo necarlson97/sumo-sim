@@ -1,5 +1,5 @@
 """The A/B queue: A/Bs of a training change, queued by any session and run one after another on the
-ladder's live run, each decided by a rule written before its results (`docs/ab_testing.md`).
+ladder's live run, each decided by a rule written before its results (`docs/trials.md`: trials are its "live" items; the two-arm phases are for when a trial can't answer).
 
     ab_queue.py add SPEC.json [--front] [--no-start]   queue an A/B (and start the runner if none is)
     ab_queue.py check SPEC.json                        validate a spec without queueing it

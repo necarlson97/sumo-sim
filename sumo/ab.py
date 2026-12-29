@@ -1,4 +1,4 @@
-"""Helpers for A/B decide scripts (`scripts/ab_queue.py`, `docs/ab_testing.md`).
+"""Helpers for A/B decide scripts and trial rules (`scripts/ab_queue.py`, `docs/trials.md`).
 
 A decide script gets the path of the A/B's `results.json` as its one argument and prints one JSON
 object: `{"winner": ARM, "why": ...}` for a phase 1 or 2 A/B (the control's key means "no change";
