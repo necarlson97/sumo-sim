@@ -613,6 +613,7 @@ func _kimarite_drag_end(s: String, kind: String, f, pt: Vector3, shift: bool) ->
 		if _drag["reaching"]:
 			var pole: Vector3 = _temp[s]["pole_" + eff]
 			se["pole_" + eff] = (pole * 100.0).round() / 100.0
+			_mark_posed(se, eff)
 			_say("%s %s points (forward, up, left) %s" % [s, kind, se["pole_" + eff]])
 		else:
 			_free_limb(se, code, eff, f)
@@ -680,6 +681,20 @@ func _free_limb(se: Dictionary, code: Dictionary, eff: String, f) -> void:
 		se["j"] = {}
 	for part in CHAIN[eff]:
 		se["j"][part] = _angles_of(f.parts[part], part).round()
+	_mark_posed(se, eff)
+
+
+## An arm posed by hand (its elbow dragged, let go free, its angles typed) is left as posed by the
+## figure's arm clearance (posed_wrestler.gd clear(), spec "posed_arms"), which would swing it back.
+func _mark_posed(se: Dictionary, eff_or_part: String) -> void:
+	if not (eff_or_part.begins_with("hand") or eff_or_part.contains("arm")):
+		return
+	var arm := eff_or_part.right(1)
+	var posed: Array = se.get("posed_arms", [])
+	if not arm in posed:
+		posed.append(arm)
+		posed.sort()
+	se["posed_arms"] = posed
 
 
 ## Where a hand / foot let go at `pt` holds: a reach target, or null (free).
@@ -951,6 +966,7 @@ func _on_j_spin(part: String) -> void:
 		if not se.has("j"):
 			se["j"] = {}
 		se["j"][part] = v
+		_mark_posed(se, part)
 	_save_in = 0.4
 	_fast = true
 	_repose()

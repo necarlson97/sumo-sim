@@ -988,7 +988,8 @@ edits go to `data/pair_pose_edits.json` (`pair_poses.gd`), laid key by key over 
 (`KPoses.pose`; `code_pose` is the code alone; a null deletes), so the museum, the deck's masks and `--audit` follow;
 a hand or foot let go within 10 cm of a body becomes a reach onto that geom (geom, angle, height, out: it holds on
 any pair of bodies), near the clay a spot on it, else the limb goes free with its joint angles (Shift on release
-always frees). The stare-down's spots go to the same file (stare_down.gd `SPOTS` the defaults, `spec()` shared), its
+always frees); an arm whose elbow was dragged, let go free or typed is named in the side's `posed_arms`, which
+posed_wrestler.gd `clear()` leaves as posed. The stare-down's spots go to the same file (stare_down.gd `SPOTS` the defaults, `spec()` shared), its
 joints to poses.gd's `scene_*` poses. Revert drops an entry's edits; Copy gives the merged pose to fold into code.
 **Reference photos**: `references/kimarite/<id>/` or `references/scenes/<scene>/` (gitignored: study copies, never
 committed or shipped) show at the top of the tab's right panel (R, [ ] step); O lays one over the view, cropped to its shape, at the slider's

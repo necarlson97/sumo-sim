@@ -192,7 +192,9 @@ func reach(other) -> void:
 ## opponent's: an arm reaching a target swings its elbow round the shoulder-to-hand line (the
 ## hand stays put), a free arm swings out or in about the body's forward axis and forward or
 ## back about its left. Each degree
-## turned costs CLEAR_TURN, so an arm already clear stays as posed.
+## turned costs CLEAR_TURN, so an arm already clear stays as posed. An arm named in the spec's
+## "posed_arms" ("l" / "r": the Pairs tab adds one when its elbow is dragged or it is let go free) is
+## left exactly as posed.
 const CLEAR_OWN := 0.015       # m an arm may press into its own body (the resting arm does, body_density.rest_arm)
 const CLEAR_OPP := 0.03        # m into the opponent's (a hold presses in)
 const CLEAR_OPP_W := 1.0       # the opponent's cuts count as much as one's own (at half, arms traded a belly for a head)
@@ -229,10 +231,11 @@ func clear(other) -> void:
 			var b: Dictionary = other.shape(kind)
 			if not b.is_empty():
 				opp_still.append(_bounded(b))
+	var posed: Array = spec.get("posed_arms", [])
 	for s: String in ["l", "r"]:
 		var hand: String = "hand_" + s
 		var upper: Node3D = parts.get("upper_arm_" + s)
-		if upper == null:
+		if upper == null or s in posed:
 			continue
 		var pivot := upper.global_position
 		var axis: Vector3
