@@ -6,11 +6,11 @@ from the stroke's start to its next). For the stroke pick (Drills.strike_pick_ga
 but any model and switches.
 
     .venv\\Scripts\\python.exe scripts\\stroke_probe.py --model Z --json OUT [--n 24] [--procs 5] [--close 0.6]
-        [--replays DIR] [--helped] [--seed0 S]
+        [--replays DIR] [--helped] [--seed0 S] [--set k=v;...]
 
 Per episode (paired across models by body, type and seed): ok (the drill's success), strokes, landed, close (strokes
 whose wind-up started with the pelvises under --close m apart), close_landed, close_swing (of those, picked as the
-swing), close_swing_landed, rows (every stroke's [gap, stroke, landed]), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
+swing), close_swing_landed, rows (every stroke's [gap, stroke, landed, t, why: landed or _miss's reason]), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
 read with the gap rule off, so it says what the policy did whatever the switch."""
 import argparse
 import json
@@ -20,8 +20,29 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _miss(evs) -> str:
+    """Why a stroke's touches (strike events) didn't count (strategies.strike_counts), the touch nearest counting:
+    none (no touch), fist, target (not head / torso / upper arm, or the mawashi), soft (arm_smack under STRIKE_HIT),
+    short (wound up under STRIKE_TRAVEL)."""
+    from sumo.strategies import STRIKE_ARMS, STRIKE_HIT, STRIKE_TRAVEL
+    if not evs:
+        return "none"
+    def fails(e):
+        out = []
+        if e["fist"]:
+            out.append("fist")
+        if not ((e["region"] in ("head", "torso") or e.get("part") in STRIKE_ARMS) and e.get("part") != "mawashi"):
+            out.append("target:" + str(e.get("part") or e["region"]))
+        if float(e.get("arm_smack", e["smack"])) < STRIKE_HIT:
+            out.append("soft")
+        if float(e.get("travel", e.get("draw", STRIKE_TRAVEL))) < STRIKE_TRAVEL:
+            out.append("short")
+        return out
+    return "+".join(min((fails(e) for e in evs), key=len)) or "?"
+
+
 def _body(a):
-    b, name, hz, wz, model, n, close, wrestler, replays, helped, seed0 = a
+    b, name, hz, wz, model, n, close, wrestler, replays, helped, seed0, sets = a
     sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
     import sumo  # noqa: F401
     import numpy as np
@@ -40,6 +61,10 @@ def _body(a):
         s.judging = True
     st = env.stage
     st.force_helped = helped
+    for k, v in sets.items():        # --set: stage attributes, numbers as numbers
+        old = getattr(st, k)
+        setattr(st, k, tuple(float(x) for x in v.split("+")) if isinstance(old, tuple) else type(old)(float(v))
+                if isinstance(old, (int, float)) and not isinstance(old, bool) else v)
     if not helped:   # (unhelped, the pick only labels: off, it reads the stroke nearest the policy's own; helped: the
         st.strike_pick_gap = None   # pick is the help's stroke, as training plays it)
     tags = roster.load_tags()
@@ -72,8 +97,9 @@ def _body(a):
             mine = sorted([(v[0], v[1], v[2]) for (hh, _), v in strokes.items() if hh == h])
             for j, (t0, gap, kind) in enumerate(mine):
                 t1 = mine[j + 1][0] if j + 1 < len(mine) else 1e9
-                landed = any(strike_counts(e) for e in ev if "lr".index(e["hand"]) == h and t0 - 1e-6 <= e["t0"] < t1)
-                rows.append((gap, kind, landed, t0))
+                mine_ev = [e for e in ev if "lr".index(e["hand"]) == h and t0 - 1e-6 <= e["t0"] < t1]
+                landed = any(strike_counts(e) for e in mine_ev)
+                rows.append((gap, kind, landed, t0, "landed" if landed else _miss(mine_ev)))
         near = [x for x in rows if x[0] < close]
         swings = [x for x in near if x[1] == "swing"]
         if replays and swings:
@@ -91,7 +117,7 @@ def _body(a):
                     "close": len(near), "close_landed": sum(x[2] for x in near),
                     "close_swing": sum(x[1] == "swing" for x in near),
                     "close_swing_landed": sum(x[1] == "swing" and x[2] for x in near),
-                    "rows": [[round(g, 3), k, bool(l), round(t, 2)] for g, k, l, t in rows],
+                    "rows": [[round(g, 3), k, bool(l), round(t, 2), why] for g, k, l, t, why in rows],
                     "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss")))})
     return out
 
@@ -107,6 +133,7 @@ def main():
     ap.add_argument("--replays", help="dir: save every episode with a close-in swing as a replay (note: each swing's "
                     "time, gap and outcome; name BODY_sSEED_LANDEDofSWINGS_pass|fail)")
     ap.add_argument("--helped", action="store_true", help="the hand-hold on (the help's own strokes)")
+    ap.add_argument("--set", default="", help="k=v;k=v: stage attributes (swing_depth=0.4; tuples joined by +)")
     ap.add_argument("--seed0", type=int, help="seeds seed0 + 1000 x body + i in place of the gate's")
     a = ap.parse_args()
     sys.path.insert(0, ROOT)
@@ -115,7 +142,8 @@ def main():
     import multiprocessing as mp
     if a.replays:
         os.makedirs(a.replays, exist_ok=True)
-    jobs = [(b, name, hz, wz, a.model, a.n, a.close, a.wrestler, a.replays, a.helped, a.seed0) for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
+    jobs = [(b, name, hz, wz, a.model, a.n, a.close, a.wrestler, a.replays, a.helped, a.seed0,
+             dict(kv.split("=") for kv in a.set.split(";") if kv)) for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
     with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
         eps = [e for part in pool.map(_body, jobs) for e in part]
     tot = lambda k: sum(e[k] for e in eps)
