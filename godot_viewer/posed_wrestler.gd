@@ -192,7 +192,8 @@ func reach(other) -> void:
 ## opponent's: an arm reaching a target swings its elbow round the shoulder-to-hand line (the
 ## hand stays put), a free arm swings out or in about the body's forward axis and forward or
 ## back about its left. Each degree
-## turned costs CLEAR_TURN, so an arm already clear stays as posed. An arm named in the spec's
+## turned costs CLEAR_TURN, so an arm already clear stays as posed. Only the upper arm and forearm
+## count: a hand pressed into a body is how a grip reads, so hands may sink in anywhere. An arm named in the spec's
 ## "posed_arms" ("l" / "r": the Pairs tab adds one when its elbow is dragged or it is let go free) is
 ## left exactly as posed.
 const CLEAR_OWN := 0.015       # m an arm may press into its own body (the resting arm does, body_density.rest_arm)
@@ -205,8 +206,7 @@ const CLEAR_STEP := 3.0
 const OWN_HITS := {
 	"upper_arm": ["abdomen", "mawashi", "thigh_l", "thigh_r"],
 	"forearm": ["abdomen", "mawashi", "chest", "head", "thigh_l", "thigh_r"],
-	"hand": ["abdomen", "mawashi", "chest", "head", "thigh_l", "thigh_r"],
-}
+}                              # no hands: a hand pressed into a body is how a grip reads
 const OPP_HITS := ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r",
 	"upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r"]
 
@@ -240,13 +240,9 @@ func clear(other) -> void:
 		var pivot := upper.global_position
 		var axis: Vector3
 		var limit := CLEAR_FREE
-		var spare := []                 # geoms the hand is meant to be on
 		if r.has(hand):
 			axis = (target(r[hand], other) - pivot).normalized()
 			limit = CLEAR_REACH
-			var t: Array = r[hand]
-			if t[0] in ["self", "opp"]:
-				spare.append([t[0], str(t[1])])
 		else:
 			axis = (pelvis.global_basis * Vector3(1, 0, 0)).normalized()
 		if axis.length() < 0.5:
@@ -268,9 +264,8 @@ func clear(other) -> void:
 			var sh := shape(kind)
 			if not sh.is_empty():
 				other_arm.append(_bounded(sh))
-		var reaching: bool = r.has(hand)
 		var best := Vector2.ZERO
-		var best_cost := _turned_cost(arm0, Basis.IDENTITY, pivot, own_still, other_arm, opp_still, spare, reaching)
+		var best_cost := _turned_cost(arm0, Basis.IDENTITY, pivot, own_still, other_arm, opp_still)
 		var cost0 := best_cost
 		var a := -limit
 		while a <= limit + 1e-3:
@@ -278,7 +273,7 @@ func clear(other) -> void:
 			while b <= tilt_limit + 1e-3:
 				if absf(a) + absf(b) > 1e-3:
 					var rot := Basis(axis, deg_to_rad(a)) * Basis(side_axis, deg_to_rad(b))
-					var c := _turned_cost(arm0, rot, pivot, own_still, other_arm, opp_still, spare, reaching) \
+					var c := _turned_cost(arm0, rot, pivot, own_still, other_arm, opp_still) \
 						+ CLEAR_TURN * (absf(a) + absf(b))
 					if c < best_cost - 1e-5:
 						best_cost = c
@@ -288,13 +283,13 @@ func clear(other) -> void:
 		upper.global_basis = Basis(axis, deg_to_rad(best.x)) * Basis(side_axis, deg_to_rad(best.y)) * base
 		if OS.get_cmdline_user_args().has("--clear-log"):
 			print("%s arm %s: %s, turned %s deg, cut %.3f -> %.3f m" % [prefix, s, "reach" if r.has(hand) else "free",
-				best, cost0, _arm_cost(s, other, spare, r.has(hand))])
+				best, cost0, _arm_cost(s, other)])
 
 
 ## _arm_cost for the arm turned by `rot` about `pivot`: `arm0` its shapes as posed, the rest
 ## (own trunk and thighs by kind, the other arm, the opponent) read once by clear().
 static func _turned_cost(arm0: Dictionary, rot: Basis, pivot: Vector3, own_still: Dictionary, other_arm: Array,
-		opp_still: Array, spare: Array, reaching: bool) -> float:
+		opp_still: Array) -> float:
 	var cost := 0.0
 	for part in arm0:
 		var a0: Dictionary = arm0[part]
@@ -303,16 +298,12 @@ static func _turned_cost(arm0: Dictionary, rot: Basis, pivot: Vector3, own_still
 		arm["b"] = pivot + rot * ((a0["b"] as Vector3) - pivot)
 		arm["c"] = pivot + rot * ((a0["c"] as Vector3) - pivot)
 		for kind in OWN_HITS[part]:
-			if part == "hand" and spare.has(["self", kind]):
-				continue
 			var b: Dictionary = own_still[kind]
 			if not b.is_empty() and _near(arm, b, CLEAR_OWN):
 				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
 		for b in other_arm:
 			if _near(arm, b, CLEAR_OWN):
 				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
-		if part == "hand" and reaching:
-			continue
 		for b in opp_still:
 			if _near(arm, b, CLEAR_OPP):
 				cost += CLEAR_OPP_W * maxf(0.0, depth(arm, b) - CLEAR_OPP)
@@ -340,18 +331,16 @@ static func _near(a: Dictionary, b: Dictionary, allow: float) -> bool:
 	return reach > 0.0 and (a["c"] as Vector3).distance_squared_to(b["c"]) < reach * reach
 
 
-## How far arm `s` cuts past the allowances into its own body and the opponent's (a reaching
-## hand is meant to touch them: not counted there). clear() tries turns with _turned_cost, which
+## How far arm `s` (upper arm and forearm) cuts past the allowances into its own body and the
+## opponent's. clear() tries turns with _turned_cost, which
 ## sums the same; this one reads the posed nodes (--clear-log's before / after).
-func _arm_cost(s: String, other, spare: Array, reaching: bool) -> float:
+func _arm_cost(s: String, other) -> float:
 	var cost := 0.0
 	for part in OWN_HITS:
 		var arm := shape(part + "_" + s)
 		if arm.is_empty():
 			continue
 		for kind in OWN_HITS[part]:
-			if part == "hand" and spare.has(["self", kind]):
-				continue
 			var b := shape(kind)
 			if not b.is_empty():
 				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
@@ -360,7 +349,7 @@ func _arm_cost(s: String, other, spare: Array, reaching: bool) -> float:
 			var b := shape(kind)
 			if not b.is_empty():
 				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
-		if other == null or (part == "hand" and reaching):
+		if other == null:
 			continue
 		for kind in OPP_HITS:
 			var b: Dictionary = other.shape(kind)
