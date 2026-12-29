@@ -29,7 +29,6 @@ This model (every wrestler's body since 2026-12-16) builds it from the mass:
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
 
@@ -46,9 +45,8 @@ CHEST_AXIS_Z = 0.13        # x k, the chest capsule's axis over that origin (bod
 HIP_HALF = 0.05
 # With the hips narrowed the legs angle out to keep the feet where they stood (Wrestler.q_nom, 3-6 deg), which put the
 # wide stance that much nearer the abduction stop: untrained, stand_perturbed leaned on it 6.7 % of leg-steps (1.3 %
-# before; runs/body_change/hip_stops_*.txt). `$SUMO_HIP_ABD_SHIFT` (2026-12-15, an A/B switch) opens each hip's
-# abduction end by its own neutral offset (Wrestler.abd_shift: q_hi, the hip envelope, the model's range).
-HIP_ABD_SHIFT = os.environ.get("SUMO_HIP_ABD_SHIFT", "") not in ("", "0")
+# before; runs/body_change/hip_stops_*.txt). Opening each hip's abduction end by its own offset was tried behind a
+# switch (2026-12-15) and never turned on; deleted 2026-12-28 (git history).
 
 
 def wide_hip_spacing(k: float, sg_thigh: float) -> float:

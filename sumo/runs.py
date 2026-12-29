@@ -108,7 +108,7 @@ def policy_of(args) -> tuple[str, str]:
 # from before that, an A/B arm's come from its queue folder and a ladder run's from runs/ab_queue/switches.json.
 # A switch that is decided is baked in and removed, so older runs then play under today's code (the body
 # included); replaying one exactly is a checkout of its run_info "commit".
-NOT_PLAYED = ("SUMO_ENVS_PER_PROC",)     # only shapes training's worker processes
+NOT_PLAYED = ()     # switches that only shape training's worker processes (none since 2026-12-28)
 
 
 def env_names() -> list[str]:

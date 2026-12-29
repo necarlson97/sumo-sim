@@ -94,21 +94,17 @@ class Drills(ShikiriStart, OpponentStage):
     # best then jittered all through (per-step cost averaging 1.0-1.3, standing or falling,
     # 90th percentile 2.3-4); the allowance is a calm head's (~0.5), so that still costs
     head_window = 1.5
-    head_allow = 0.5
-    # `$SUMO_DRILL_HEAD_ALLOW` (2026-12-19, off: 0.5): the new body's walk alone runs the head cost's 1.5 s average
-    # at ~2.0-2.2 (gate episodes, frames: before the first touch 2.5-2.9 raw in strike / push / own / belt; standing
-    # still 0.34), so 0.5 taxed every step ~-0.15, as much as strike's standing pay; the run rung allows 2.0
-    if os.environ.get("SUMO_DRILL_HEAD_ALLOW", ""):
-        head_allow = float(os.environ["SUMO_DRILL_HEAD_ALLOW"])
-    # `$SUMO_DRILL_HEAD_SCALE` (2026-12-19, off: the config's 5 m/s^2): the head cost's scale. At 5 its cap (4, at
-    # 10 m/s^2) sat under the new body's walk (13-15 m/s^2), so 68-75% of the driving drills' steps paid the cap and a
-    # smooth walk cost as much as a slam; at 14 the cap is at 28 m/s^2 (~p90) and a jolt is charged by its size. Set
-    # with the allowance in the new units (`$SUMO_DRILL_HEAD_ALLOW` 1.2, the walk's floor): every type's cost a step
-    # then comes out lower than at 5 / 2.0 (docs/reward_audit.md, the head cost).
-    head_acc_scale = float(os.environ.get("SUMO_DRILL_HEAD_SCALE", "") or 0.0)
-    # `$SUMO_STRIKE_PAY_FULL` K (2026-12-19, off: 0): strike's blows paid K x their pay, not faded by `style` (at
-    # the rung's top 0.3: a full wound-up blow paid +0.3 against an episode's standing pay of ~35 and outcome 30)
-    strike_pay_full = float(os.environ.get("SUMO_STRIKE_PAY_FULL", "") or 0.0)
+    # the head cost's scale (14 m/s^2, baked 2026-12-28 from head_scale_live; the config's 5 before) and allowance (1.2,
+    # 0.5 before). At 5 the cap (4, at 10 m/s^2) sat under the new body's walk (13-15 m/s^2), so 68-75% of the driving
+    # drills' steps paid the cap and a smooth walk cost as much as a slam; at 14 the cap is at 28 m/s^2 (~p90) and a jolt
+    # is charged by its size. The allowance in those units is the walk's floor (the walk alone ran the 1.5 s average at
+    # ~2.0-2.2 at the old scale, so 0.5 taxed every step ~-0.15): every type's cost a step comes out lower than at
+    # 5 / 2.0 (docs/reward_audit.md, the head cost).
+    head_acc_scale = 14.0
+    head_allow = 1.2
+    # strike's blows paid K x their pay, not faded by `style` (baked 2026-12-28 at 1; 0 before, faded: at the rung's top
+    # 0.3 a full wound-up blow paid +0.3 against an episode's standing pay of ~35 and outcome 30)
+    strike_pay_full = 1.0
     style = 0.3
     shikiri_share = 0.4
     advance_stage = "goto_opponent"  # B's policy in advancing episodes (find_policy)
@@ -610,21 +606,8 @@ class Drills(ShikiriStart, OpponentStage):
     # (its grip dim carried out and imitated). The sticky belt moved every near flesh hold for the policy,
     # so no helped episode ever let go and grabbed again
     belt_letgo = 0
-    # ... and carried out in a share of unhelped belt episodes too (`belt_letgo_floor`, $SUMO_BELT_LETGO_FLOOR until its
-    # A/B; 0 off): helped episodes stop once belt's difficulty passes 0.5 (the hand-hold dial), and from there the
-    # let-go was only a label, which the policy followed halfway (2026-12-27, live latest, belt at 1.48: on flesh holds
-    # the label opened, the grip action averaged -0.17, never under the -0.8 a release needs, 0 releases in 80
-    # episodes). Carried out at the gate's dials it took the same 40 belt seeds 19 -> 26 wins (+10 / -3, p 0.09;
-    # runs/probe/belt_why). Never while judging; the episode is otherwise unhelped (`_letgo`)
-    belt_letgo_floor = float(os.environ.get("SUMO_BELT_LETGO_FLOOR", "0") or 0)
-    _letgo = False
-    # belt's side grab (`belt_side`, $SUMO_BELT_SIDE until its A/B; sumo/belt_spots.py has the why): the hands'
-    # spots round the belt's side where B's belly, thighs and arms leave it clear, the label going round when
-    # the straight path is blocked; the grip label open on any hold off the belt, the let-go opening any such
-    # hold, and the sticky belt latching only free hands (no moving a flesh hold: the hand lets go, goes round)
-    belt_side = os.environ.get("SUMO_BELT_SIDE", "") not in ("", "0")
-    _belt_side = None
-    # lift's drop (`lift_drop`, $SUMO_LIFT_DROP until its A/B; 2026-12-19, runs/lift_hybrid/OVERNIGHT.md): the drill
+    _letgo = False                   # (this episode carries the let-go out: helped ones)
+    # lift's drop (2026-12-19, baked 2026-12-28; runs/lift_hybrid/OVERNIGHT.md): the drill
     # teaches lift, let go, stay up. A lift finish (B down or out, `_fits`) no longer ends the episode, nor does the
     # air time alone (`_lifted`): A has to stay up `lift_drop_s` more (only feet on the clay, hips over
     # `lift_drop_hip` x standing, trunk within `lift_drop_lean` deg; lying on B is down too), else it is a loss. And
@@ -633,36 +616,33 @@ class Drills(ShikiriStart, OpponentStage):
     # Why: after the share fix (fafcf8f) the policy won lift 46-48 of 48 by diving onto B (trunk 60-84 deg, no legs);
     # the hybrid search found arm plans that lift, but after letting go the policy walks after B and falls on them
     # (1 of 24 up, runs/lift_hybrid/v6_gone): staying up has to be paid
-    lift_drop = os.environ.get("SUMO_LIFT_DROP", "") not in ("", "0")
     # the stay-up window closed (2026-12-26, the user's call): the win is decided at B's bout-ending touch, as in real
     # sumo; stepping out or landing on B after it no longer loses. It was added against the dive onto B, which the win's
     # air time (`lift_win_air`, by my holds' honest share) and carry's lift posture now keep out. A 0 window also drops
     # its stand-up test at the touch and the stay-up pay. 1.0 s before
     lift_drop_s = 0.0                # s
-    # lift's reward fixes (`lift_reward`, $SUMO_LIFT_REWARD; 2026-12-19, docs/reward_audit.md "lift"): the audit found
+    # lift's reward fixes (2026-12-19, baked 2026-12-28; docs/reward_audit.md "lift"): the audit found
     # lift paying the drive (progress, B toward the edge: 36% of lift's gate reward) and an early off-slot finish ending
     # the cost stream at 0, so knocking B over beat staying; and the help's sink hanging me on B, which the lean cost
-    # charged on the very steps it was imitated. With it: progress pays in lift only by the share of B's weight I carry
+    # charged on the very steps it was imitated. So: progress pays in lift only by the share of B's weight I carry
     # past the floor (a carry-out still pays, a push doesn't); a lift episode ending without a win is charged
     # `lift_off_cost` a step for the rest of the episode (the posture costs staying would have paid, ~0.06 a step);
     # the drop's stay-up window pays the standing pay (so staying up is paid as it happens, not only 1 s on); and the
     # script's sink holds the hands where they are (no pull on the belt while I sink) and its stand leans back and lifts
     # with the arms more (DrillsAll's lift_pitch / lift_lean_back / lift_arm_up)
-    lift_reward = os.environ.get("SUMO_LIFT_REWARD", "") not in ("", "0")
     lift_off_cost = 0.06
     lift_drop_hip = 0.6
     lift_drop_lean = 60.0            # deg
     lift_drop_gone = 0.03            # m
     _drop_down_t = None
-    _stay_fell = False               # (`lift_drop`) A went down in the stay-up window (help_row's "stay")
+    _stay_fell = False               # (lift's drop) A went down in the stay-up window (help_row's "stay")
     _drop_kim = None
     _drop_gone_t = None
-    # the standing dummies told to stand still (`dummy_still`, $SUMO_DUMMY_STILL until judged; 2026-12-16): B's
+    # the standing dummies told to stand still (2026-12-16, baked 2026-12-28 as "face,h"): B's
     # command in the episodes it stands in (push, strike, pull_still, own, the belt's sturdy stand) was all zero,
     # which stand_perturbed's own dummy read as "stand" but a dummy that has learned drills reads as an own
-    # episode, "your call", and fights. "face": C_VEL 0 and facing A, Locomotion's still command; "h" adds
-    # the asked hip height at standing (1.0), as crouch_walk asks it. Advancing, the runner: as before.
-    dummy_still = os.environ.get("SUMO_DUMMY_STILL", "")
+    # episode, "your call", and fights. So: C_VEL 0 and facing A, Locomotion's still command, and the asked hip
+    # height at standing (1.0), as crouch_walk asks it. Advancing, the runner: as before.
     # the standing dummy's arms give once touched (`stand_give`, probe 2026-12-16; as pull_give gives to a pull): from
     # first touch, while B is a standing dummy (`_b_stands`), its arm muscles and its grips' hold lose `stand_give`
     # of their strength, so a dummy that has learned to fight can't throw or drag A down; legs and trunk keep the
@@ -671,7 +651,6 @@ class Drills(ShikiriStart, OpponentStage):
     # probe only (2026-12-16): the standing dummy as a statue (its pose held, hands open, as lift's), to tell B's body
     # from its policy
     stand_statue = False
-    strike_statue = False            # (DrillsAll's switch; here so drills_simple has it too)
     # strike's statue share (dial "strike_statue", since 2026-12-19; the user's call): in this share of strike
     # episodes B is the statue (`stand_statue`: its pose held, hands open) in place of its dummy policy, drawn per
     # episode. The ladder runs it 1 -> 0, so all statue at strike's difficulty 0 and the dummy at the gate. Why: on
@@ -1073,7 +1052,7 @@ class Drills(ShikiriStart, OpponentStage):
         have), 0], "belly" [the share of their weight my trunk holds up], "legs" [kg they rest on my shins and feet,
         where (world xyz)] from 0.5 kg (lift counts that as carried: carry's `legs_ground` doesn't), "bal" (the pair's
         and my own extrapolated centre of mass, no soles' hull, the pair bearing what neither the clay nor
-        the assist holds up of them, legs included) and, once B is down (`lift_drop`), "stay" [the stay-up window's
+        the assist holds up of them, legs included) and, once B is down (lift's drop), "stay" [the stay-up window's
         share run, 1 if I went down in it]."""
         from ..load_share import bal_row, low_leg_geoms, trunk_geoms, up_force
         from ..strategies import ground_force
@@ -1121,7 +1100,7 @@ class Drills(ShikiriStart, OpponentStage):
         gauge, flex_gauge.gd), and for dodge charge (world xy: B's start "from", its line "dir", A's start, the
         aim's offset beside A, m, signed, "kind": the runner's walk / run / lunge or "walker", the old
         walking B, and "speed": what B is asked to reach, m/s), and for a lift episode "carry" {kind "lift", b_kg: B's
-        own mass, w: the share of it they weigh (`lift_b_weight`), stay_s: the stay-up window (`lift_drop`; 0: none)}
+        own mass, w: the share of it they weigh (`lift_b_weight`), stay_s: the stay-up window (lift's drop; 0: none)}
         for the carry marks beside its rows (_lift_marks; weight_gauge.gd keeps its lift gauges for "kind" "lift")."""
         m, B = env.model, env.opp
         rows = getattr(env, "help_log", [])
@@ -1143,7 +1122,7 @@ class Drills(ShikiriStart, OpponentStage):
         if self.ep_type == "lift":
             out["carry"] = {"kind": "lift", "b_kg": round(float(m.body_subtreemass[B.b["pelvis"]]), 1),
                             "w": round(float(clip(getattr(self, "lift_b_weight", 1.0), 0.0, 1.0)), 3),
-                            "stay_s": float(self.lift_drop_s) if self.lift_drop else 0.0}
+                            "stay_s": float(self.lift_drop_s)}
         return out
 
     def _b_coming(self, env) -> bool:
@@ -1445,8 +1424,6 @@ class Drills(ShikiriStart, OpponentStage):
         prior = prior.copy()
         for h, g in enumerate(w.grips):
             near = g.body == body or w._hand_off(env.data, h, body, self.label_grip_near) <= self.label_grip_near
-            if self.belt_side and g.active and g.body != body:
-                near = False             # (side grab: a hold off the belt opens, however near it)
             prior[A_GRIP.start + h] = 1.0 if near else -1.0
         return prior
 
@@ -1545,7 +1522,7 @@ class Drills(ShikiriStart, OpponentStage):
             ph = 2 * np.pi * env.opp.gait.phase
             c[C_CLOCK] = (np.sin(ph), np.cos(ph))
             return c
-        if self.dummy_still and self._b_stands():   # stand still, facing me
+        if self._b_stands():   # stand still, facing me
             g = env.data.xpos[env.me.b["pelvis"]][:2] - env.data.xpos[env.opp.b["pelvis"]][:2]
             dy = _wrap(float(np.arctan2(g[1], g[0])) - _yaw_of(env.opp, env.data))
             c[C_FACE] = (np.cos(dy), np.sin(dy), 1.0)
@@ -1565,7 +1542,7 @@ class Drills(ShikiriStart, OpponentStage):
     def height_obs(self, env, i):
         if i == 1 and self._charging:
             return np.zeros(HEIGHT_OBS)
-        if i == 1 and "h" in self.dummy_still and self._b_stands():
+        if i == 1 and self._b_stands():
             return np.array([0.0, 1.0])
         if i == 0 and (self._low or self._a_h < 1.0):
             return np.array([self._a_h - 1.0, 1.0])
@@ -1608,9 +1585,6 @@ class Drills(ShikiriStart, OpponentStage):
         if getattr(self, "force_helped", None) is not None:   # (probe.py --helped: set before the
             self._helped = bool(self.force_helped)            # reset, so reset-time helps follow it)
         self._letgo = self._helped
-        if (not self._helped and kind == "belt" and self.belt_letgo_floor > 0.0 and not self.judging
-                and getattr(self, "force_helped", None) is None):
-            self._letgo = bool(rng.random() < self.belt_letgo_floor)
         self._pull_t0, self._hold_t0, self._pull_side = None, None, 0.0
         self._pull_kind, self._turn_yaw0 = None, None
         self._weak_now, self._weak_share, self._beat, self._charge_rec = False, 0.0, None, None
@@ -1695,11 +1669,7 @@ class Drills(ShikiriStart, OpponentStage):
             self._statue_ep = bool(rng.random() < float(self.strike_statue_share))
         if self.ep_type in self.snap_types and self.belt_snap > 0.0 and k > 0.0:   # the sticky belt
             g = int(env.opp.mawashi_geom)
-            env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True,
-                                not self.belt_side)       # (side grab: no moving a flesh hold)
-        if self.belt_side:
-            from ..belt_spots import BeltSide
-            self._belt_side = BeltSide()
+            env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), self.belt_snap * min(k, 1.0), True, True)
         self.cmd_world = {}
         self._prev = None
         self._hand_phi = Potential(self.gamma)
@@ -1774,7 +1744,7 @@ class Drills(ShikiriStart, OpponentStage):
         """B: goto_opponent's policy in advancing episodes (its command all zero, as in
         its own no-goal episodes: it finds A from the opponent inputs), else
         stand_perturbed's; in dodge episodes the runner charging (opponent_command)."""
-        if (self.stand_statue or (self.slot == "strike" and (self.strike_statue or self._statue_ep))) and self._b_stands():
+        if (self.stand_statue or (self.slot == "strike" and self._statue_ep)) and self._b_stands():
             from ..wrestler import A_GRIP
             a = env.opp.hold_action()
             a[A_GRIP] = -1.0
@@ -1822,10 +1792,7 @@ class Drills(ShikiriStart, OpponentStage):
         `hand_spread` m to A's left / right of B's midline (held within the capsule),
         then stepped back toward A by the capsule's radius and the hand's, less
         `hand_press`: a hand there just touches B's surface, not inside them. pull: raised
-        `pull_up` x the capsule's radius (the front-top of their shoulders). belt with
-        `belt_side`: sumo/belt_spots.py's spots round the belt's side."""
-        if self.belt_side and self.slot == "belt" and self._belt_side is not None:
-            return self._belt_side.spots(env, self.hand_press)
+        `pull_up` x the capsule's radius (the front-top of their shoulders)."""
         d, m = env.data, env.model
         g = self._spot_geom(env)
         c = d.geom_xpos[g].copy()
@@ -1862,7 +1829,7 @@ class Drills(ShikiriStart, OpponentStage):
         r = self.belt_snap * min(max(self.hand_hold_level(), 0.0), 1.0) if self.ep_type in self.snap_types else 0.0
         prior = np.full(len(out), np.nan)
         for h, g in enumerate(w.grips[:2]):
-            if g.active and g.body != body and (self.belt_side or w._hand_off(env.data, h, body, r) > r):
+            if g.active and g.body != body and w._hand_off(env.data, h, body, r) > r:
                 prior[A_GRIP.start + h] = -1.0
         if np.isnan(prior).all():
             return out
@@ -1917,8 +1884,6 @@ class Drills(ShikiriStart, OpponentStage):
         t0 = A_TARGETS.start
         u3 = np.array([u[0], u[1], 0.0])
         spots = self._hand_spots(env) + self._update_press(env, u) * u3
-        if self.belt_side and self.slot == "belt" and self._belt_side is not None:
-            spots = self._belt_side.approach(env, spots)      # (round B when the straight path is blocked)
         acts = {}                      # (strike: each stroke's hand target actions)
         if self.slot == "strike":      # each hand in turn, half a cycle in
             s = self.strike_beat(env)[0]          # the beat A sees (beat_obs)
@@ -2218,8 +2183,8 @@ class Drills(ShikiriStart, OpponentStage):
         self._shikiri_info(info)
         lifted = not me_lost and self._lifted()
         drop_win = False
-        if self.lift_drop and self.ep_type == "lift":
-            # (`lift_drop`): a lift finish opens the stay-up window; the episode ends at its close (a win) or
+        if self.ep_type == "lift":
+            # (lift's drop): a lift finish opens the stay-up window; the episode ends at its close (a win) or
             # when A goes down in it (a loss)
             lifted = False
             if self._drop_down_t is None and b_lost and not me_lost:
@@ -2279,7 +2244,7 @@ class Drills(ShikiriStart, OpponentStage):
                 r = (self.win_bonus + self._full_pay() / (1.0 - self.gamma)) if win else off * self._rest(env, self._stay_pay())
                 if not win and self.slot in self.stand_back_slots:
                     r -= self._stand_owed
-                if not win and self.lift_reward and self.slot == "lift":
+                if not win and self.slot == "lift":
                     r -= self._rest(env, self.lift_off_cost)
                 info.update(win=bool(win), loss=False, kimarite=kim)
             self.terms = {"outcome": r}
@@ -2290,7 +2255,7 @@ class Drills(ShikiriStart, OpponentStage):
             shape -= self.tracker.belt_pay
         score = None if self.slot in self.no_progress_slots else self._progress_score(env)
         prog = 0.0 if self._prev is None or score is None else float(clip((score - self._prev) / env.dt, -1, 1))
-        if self.lift_reward and self.slot == "lift":
+        if self.slot == "lift":
             fl = float(self.tracker.lift_floor)
             prog *= float(clip((self.tracker.lift_share - fl) / (1.0 - fl), 0.0, 1.0))
         if self.slot == "pull" and self.pull_free_lean > 0.0:
@@ -2333,7 +2298,7 @@ class Drills(ShikiriStart, OpponentStage):
         stand = 1.0 if (self.slot == "dodge" or self.tracker.t_contact > 0.0) else 0.0
         if self.slot in self.hold_unpaid_slots:
             stand = 0.0
-        if self.lift_reward and self._drop_down_t is not None:
+        if self._drop_down_t is not None:
             stand = 1.0                            # (the drop's stay-up window: staying up is paid)
         low *= stand
         back = 0.0
@@ -2465,9 +2430,7 @@ class DrillsAll(Drills):
     # played deterministically as the gate plays it the strokes travel ~0.09 m (0 of 40 won); sampled, the noise
     # winds them up (0.14 m, 36 of 120 won). The trust region (IMITATE_STEP) keeps each update's pull small, and
     # PPO, paid by the sampled pats, held the mean where it was
-    # belt's at $SUMO_BELT_LABEL_W until its A/B (2026-12-27): at 1 the policy took its let-go only halfway (see
-    # `belt_letgo_floor`)
-    label_weights = {"strike": 4.0, "belt": float(os.environ.get("SUMO_BELT_LABEL_W", "1.0") or 1.0)}
+    label_weights = {"strike": 4.0, "belt": 1.0}
     label_only_types = ("belt",)
     # belt's fixes (2026-12-08; switches on Drills). Probe (live latest 17:4x, 64 paired seeds 9100+, gate dials
     # unhelped unless said): the base won 10 (standing B 8 / 25, advancing 2 / 39: A walked back and over in 21,
@@ -2608,11 +2571,11 @@ class DrillsAll(Drills):
     lift_sink_h = 0.8                # x neutral standing
     lift_sink_more = 0.05
     lift_rise_h = 1.05
-    lift_arm_up = 0.05               # m
+    lift_arm_up = 0.15               # m (0.05 before lift's reward fixes, 2026-12-19)
     lift_arm_in = 0.05
     lift_pull_in = 0.10              # m more in toward me over each pull
-    lift_pitch = -0.5                # pelvis pitch action (< 0 tilts back)
-    lift_lean_back = 0.15            # m the head target goes back
+    lift_pitch = -1.0                # pelvis pitch action (< 0 tilts back; -0.5 before lift's reward fixes)
+    lift_lean_back = 0.3             # m the head target goes back (0.15 before lift's reward fixes)
     # the lean-back follows my balance (`lift_lean_bal` > 0; since 2026-12-08): its share (pelvis pitch
     # x lift_pitch, head x lift_lean_back) grows while my capture point is ahead of my feet toward them
     # by more than `lift_lean_bal` m and shrinks while it is behind that, at `lift_lean_gain` per m per s,
@@ -2623,11 +2586,10 @@ class DrillsAll(Drills):
     lift_lean_gain = 8.0
     _lean_share = 0.0
     lift_hips_fwd = 0.0              # m the feet's targets go back (my hips forward, under them) over each stand
-    # (`lift_reward`, 2026-12-19): the script leans back further and lifts with the arms more. Helped lift episodes
-    # (training dials, seeds 11000-11031, 22 helped) had the stand phase hang me on B at 0.51 of their weight (lean),
-    # shaping -0.32 a step on imitated steps; with these 0.23 and -0.09 (the sink -0.10 -> -0.02). Each alone halved it
-    if os.environ.get("SUMO_LIFT_REWARD", "") not in ("", "0"):
-        lift_pitch, lift_lean_back, lift_arm_up = -1.0, 0.3, 0.15
+    # (lift's reward fixes, 2026-12-19: lift_pitch, lift_lean_back and lift_arm_up above): the script leans back further
+    # and lifts with the arms more. Helped lift episodes (training dials, seeds 11000-11031, 22 helped) had the stand
+    # phase hang me on B at 0.51 of their weight (lean), shaping -0.32 a step on imitated steps; with these 0.23 and
+    # -0.09 (the sink -0.10 -> -0.02). Each alone halved it
     # the sink and the stand move the hips only while I'm not being pulled forward: my capture point
     # (centre of mass + velocity / omega) at most `lift_bal` m ahead of my feet toward them; otherwise
     # the hips hold (sinking while tipping forward drove them over, 2026-12-08 sheets). A phase ends at
@@ -2731,10 +2693,6 @@ class DrillsAll(Drills):
     # is still mine to make. Without it B went over from the first shove: probe (live latest 2026-12-13, gate dials,
     # seeds 7000-7023) every episode over by 1.5-2.6 s, helped ones too, 4 of 24 helped with the blows in by then
     strike_brace = 1.0
-    # `$SUMO_STRIKE_STATUE` (2026-12-19, off): strike's standing B is the statue (`stand_statue`: its pose held, hands
-    # open) in place of its dummy policy, which righted itself once its brace let go (docs/experiments.md "Why can't
-    # strike's help win on the new body?")
-    strike_statue = os.environ.get("SUMO_STRIKE_STATUE", "") not in ("", "0")
     # its own lean range and cap (lift's fade from 0.5 rad and its 2 x M g N m let a shove through: with them B, leaning
     # 10-30 deg as A came in, went past 45 deg at the first contacts and over, 6 of 24 helped episodes by 1.6 s), and an
     # anchor: a spring holding B's pelvis within `strike_anchor_slack` m of where it stood, `strike_anchor` x M g N per m
@@ -2882,7 +2840,7 @@ class DrillsAll(Drills):
     _poser = None
     # held up, the stall clock stands still (`lift_up_pause`, 2026-12-26): while B is held wholly off the clay by my holds
     # (the tracker's `_off_run`) the stall rule (`lift_stall_after`) waits. Holding alone wins nothing: the lift wins by
-    # taking B out (`lift_drop`; a held-lift win was tried for an hour the same day and dropped, the user's call: the
+    # taking B out (lift's drop; a held-lift win was tried for an hour the same day and dropped, the user's call: the
     # drill is for tsuridashi, and it paid standing still)
     lift_up_pause = True
     _up_t = None
@@ -2893,7 +2851,7 @@ class DrillsAll(Drills):
     _lift_let = False                # (`lift_cmd`) at the release spot: the goal cleared, the script lets go
     # the statue's legs (`lift_legs`, dial `lift_legs`; 2026-12-17, the user's design): in that share of the statue's
     # lift episodes B's legs and trunk are the drill's standing dummy (stand_perturbed's policy, standing still facing
-    # me: `dummy_still`), its arms still the statue's (hands held where they were, open, never grabbing back), so B
+    # me: the still dummy), its arms still the statue's (hands held where they were, open, never grabbing back), so B
     # stands its ground and catches itself with its own feet, not a righting torque. `lift_legs_from`: "lift" (the
     # legs come on once B has been lifted, the tracker's `t_risen` / `t_air`: set down again they step and catch
     # themselves, and I must lift again) or "start" (on all episode: no brace, no anchor, the legs do their work).
@@ -3000,8 +2958,8 @@ class DrillsAll(Drills):
             prior[A_GRIP.start:A_GRIP.stop][off] = -1.0
         if prior is None:
             return out
-        if let or (self.lift_drop and (self._drop_gone_t is not None or self._b_gone(env))):
-            # (`lift_drop`): B is past recovering: the script lets go and leaves the rest to me
+        if let or self._drop_gone_t is not None or self._b_gone(env):
+            # (lift's drop): B is past recovering: the script lets go and leaves the rest to me
             from ..wrestler import A_GRIP
             if self._drop_gone_t is None:
                 self._drop_gone_t = env.t
@@ -3111,7 +3069,7 @@ class DrillsAll(Drills):
         for h_i in range(2):
             if phase == "stand":
                 local = self._lift_ph0["mine"][h_i] + np.array([-self.lift_arm_in, 0.0, self.lift_arm_up])
-            elif phase == "step" or (phase == "sink" and self.lift_reward):   # holding where they are, no pull
+            elif phase in ("step", "sink"):   # holding where they are, no pull
                 local = (hands_w[h_i] - o) @ Rh
             else:
                 p = hands_w[h_i] if phase == "pull" else self._lift_ph0["world"][h_i]
@@ -3329,7 +3287,7 @@ class DrillsAll(Drills):
         return self.ep_type == "lift" and self.tracker.t_air >= self.lift_win_air
 
     def _drop_up(self, env) -> bool:
-        """(`lift_drop`) A still up: hips over lift_drop_hip x standing, trunk within lift_drop_lean deg."""
+        """(lift's drop) A still up: hips over lift_drop_hip x standing, trunk within lift_drop_lean deg."""
         d, w = env.data, env.me
         ch = d.xpos[w.b["chest"]] - d.xpos[w.b["pelvis"]]
         lean = float(np.degrees(np.arccos(clip(ch[2] / max(float(norm(ch)), 1e-9), -1.0, 1.0))))
@@ -3337,7 +3295,7 @@ class DrillsAll(Drills):
         return hip >= self.lift_drop_hip and lean <= self.lift_drop_lean
 
     def _b_gone(self, env) -> bool:
-        """(`lift_drop`) B lifted (`_b_lifted`) and past recovering: their own capture point more than
+        """(lift's drop) B lifted (`_b_lifted`) and past recovering: their own capture point more than
         lift_drop_gone m behind their own feet, away from me."""
         if not self._b_lifted():
             return False

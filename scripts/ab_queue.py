@@ -85,24 +85,14 @@ LIVE = os.path.join(ROOT, "runs", "_live")
 PY = os.path.join(ROOT, ".venv", "Scripts", "python.exe")
 LADDER_PS1 = os.path.join(ROOT, "runs", "probe", "open", "ladder_switches.ps1")
 OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
-# The $SUMO_* switches training reads that an arm may set. A switch lives only while its A/B or
-# probation is open: baked, its value is the code's and it goes from here and the code. A new switch an
-# A/B tries is read from the environment in the code it changes and listed here.
-SWITCHES = ["SUMO_GAIT_SET",
-            "SUMO_LIFT_DROP",                    # (drills: lift's drop, let go once B is gone and stay up, Drills.lift_drop)
-            "SUMO_LIFT_REWARD",                  # (drills: lift pays progress only while carrying, charges a non-win end, Drills.lift_reward)
-            "SUMO_ENVS_PER_PROC",                # (train.py envs_per_proc: several envs a worker process)
-            "SUMO_DUMMY_DIR",                    # (stages.bout.find_policy: B's dummies from frozen copies, <dir>/<stage>.zip)
-            "SUMO_HIP_ABD_SHIFT",                # (body_density.HIP_ABD_SHIFT: narrow hips' abduction end opened by their neutral offset)
-            "SUMO_BELT_SIDE",
-            "SUMO_DUMMY_STILL",
-            "SUMO_DRILL_HEAD_ALLOW",             # (Drills.head_allow: the head cost's allowance, 0.5)
-            "SUMO_DRILL_HEAD_SCALE",             # (Drills.head_acc_scale: the head cost's scale, the config's 5 m/s^2)
-            "SUMO_STRIKE_PAY_FULL",              # (Drills.strike_pay_full: strike's blows paid K x, not faded by style)
-            "SUMO_STRIKE_PICK_GAP",              # (Drills.strike_pick_gap: strike's stroke by the pelvises' gap, "GAP,BAND")
-            "SUMO_STRIKE_STATUE",                # (Drills.strike_statue: strike's standing B the statue)
-            "SUMO_BELT_LABEL_W",                 # (DrillsAll.label_weights: belt's label weight, 1)
-            "SUMO_BELT_LETGO_FLOOR"]             # (Drills.belt_letgo_floor: unhelped belt episodes' carried-out let-go share, 0)
+# The $SUMO_* switches training reads that an arm or trial may set: only open trials' (docs/trials.md). A switch
+# lives only while its trial is open: decided, it is baked (its value made the code's) or deleted, in one commit, and
+# goes from here and the code. A new trial's switch is read from the environment in the code it changes and listed
+# here. Settings meant to stay are arguments or config, not switches (2026-12-28: the list was cleared of bake debt).
+SWITCHES = [
+    "SUMO_STRIKE_PICK_GAP",              # (Drills.strike_pick_gap: strike's stroke by the pelvises' gap, "GAP,BAND"; trial strike_pick_gap_trial)
+    "SUMO_PULL_POWER",                   # (Drills._pull_power: pull's down, snap, twist and hands-on-while-pulling pay, 1; trial pull_power)
+]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")
 SKIP_COPY = ("checkpoints", "tb", "train_pid.json", "ab_args.txt")

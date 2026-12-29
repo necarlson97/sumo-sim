@@ -867,17 +867,17 @@ def _drop_retired(argv: list[str]) -> list[str]:
 
 
 def envs_per_proc(args) -> None:
-    """$SUMO_ENVS_PER_PROC=K (the A/B queue's switch for several envs a worker process, unset: 1): the
-    --n-envs worker processes each play K envs (sumo/worker_rollouts.py), --n-steps / K steps an env a
-    rollout, so the processes and the samples per update stay as the train line has them. An explicit
-    --procs wins (and the switch is ignored)."""
-    k = int(os.environ.get("SUMO_ENVS_PER_PROC") or 1)
+    """--envs-per-proc K (4 by default since 2026-12-28; before, the A/B queue's $SUMO_ENVS_PER_PROC, kept at 4 by
+    envs_per_proc's A/B 2026-12-11): the --n-envs worker processes each play K envs (sumo/worker_rollouts.py),
+    --n-steps / K steps an env a rollout, so the processes and the samples per update stay as the train line has
+    them. An explicit --procs wins (and K is ignored)."""
+    k = int(args.envs_per_proc)
     if k <= 1 or args.procs is not None or args.lockstep:
         return
     if args.n_steps % k:
-        raise SystemExit(f"$SUMO_ENVS_PER_PROC={k}: --n-steps {args.n_steps} doesn't split into {k}")
+        raise SystemExit(f"--envs-per-proc {k}: --n-steps {args.n_steps} doesn't split into {k}")
     args.procs, args.n_envs, args.n_steps = args.n_envs, args.n_envs * k, args.n_steps // k
-    print(f"$SUMO_ENVS_PER_PROC={k}: {args.procs} worker processes x {k} envs, {args.n_steps} steps an env "
+    print(f"--envs-per-proc {k}: {args.procs} worker processes x {k} envs, {args.n_steps} steps an env "
           f"a rollout", flush=True)
 
 
@@ -891,6 +891,9 @@ def main():
                          "together, its actor batched over them (sumo/worker_rollouts.py; 3-4 a process: the "
                          "multi-expert actor's weights read once a step for all of them. Avoid 2: a slow torch "
                          "path at batch 2). Keep --n-steps x --n-envs, the samples per update, as it was")
+    ap.add_argument("--envs-per-proc", type=int, default=4,
+                    help="envs each of the --n-envs worker processes plays (--n-steps split among them; 1: one "
+                         "each). Ignored with --procs or --lockstep")
     ap.add_argument("--run-name", default=None)
     ap.add_argument("--init", default=None, help="zip to start from (previous stage or resume)")
     ap.add_argument("--opponent", default=None, help="frozen opponent zip (static_opponent stage)")

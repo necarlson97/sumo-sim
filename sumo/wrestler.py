@@ -324,7 +324,7 @@ class Wrestler:
         # or None. A closing hand within the radius of that body latches onto it as if touching
         # it, and one holding something else there moves its hold to it (update_grips); with
         # `hold` true a hold on it tears only the radius further out. An optional fifth item `move` (default
-        # true), false: a hold on something else stays put (Drills.belt_side). SumoEnv.reset puts it back to None
+        # true), false: a hold on something else stays put. SumoEnv.reset puts it back to None
         self.grip_snap: tuple | None = None
         self.k = length_scale(self.body.height, mods)   # (body.py)
         self.mass_scale = self.body.mass / 75.0
@@ -408,7 +408,6 @@ class Wrestler:
             for n, v in arm.items():
                 self.q_nom[self.joint_names.index(f"{n}_{s}")] = v
 
-        self.abd_shift = np.zeros(2)   # (l, r) rad the abduction end opens by ($SUMO_HIP_ABD_SHIFT)
         # human hip spacing: the legs angle out so the feet stand where they did
         st = mujoco.MjData(m)
         st.qpos[self.root_q + 3:self.root_q + 7] = (1.0, 0.0, 0.0, 0.0)
@@ -421,8 +420,6 @@ class Wrestler:
             out = abs(st.site_xpos[m.site(f"{prefix}stance_{s}").id][1] - pel[1]) - abs(hip[1])
             off = float(np.arcsin(np.clip(out / leg, -1, 1)))
             self.q_nom[self.joint_names.index(f"hip_abd_{s}")] += off
-            if body_density.HIP_ABD_SHIFT:
-                self.abd_shift["lr".index(s)] = off
 
         # target boxes (heading frame), per effector, centred on the neutral pose
         tmp = mujoco.MjData(m)
@@ -1045,8 +1042,6 @@ class Wrestler:
                 if s.name in wide:
                     self.q_lo[k], self.q_hi[k] = joint_range(n, wide[s.name], self.mods)
             self.hip_env = he.HipEnvelope(self)
-        for k, s in enumerate("lr"):                 # ($SUMO_HIP_ABD_SHIFT: the narrow hips' neutral offset)
-            self.q_hi[self.joint_names.index(f"hip_abd_{s}")] += self.abd_shift[k]
         self.girdle_on = tune.girdle and self.g_qadr is not None
         if not self.girdle_on:
             self.girdle_des[:] = 0.0

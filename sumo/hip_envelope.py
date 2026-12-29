@@ -113,7 +113,6 @@ class HipEnvelope:
                 "q": (int(m.jnt_qposadr[jr]), int(m.jnt_qposadr[ja])),
                 "q_flex": int(w.qadr[names.index(f"hip_flex_{s}")]),
             })
-        self.shifts = [np.array([0.0, 0.0, 0.0, float(w.abd_shift[k])]) for k in range(2)]   # ($SUMO_HIP_ABD_SHIFT)
         self.reset()
 
     def reset(self):
@@ -127,8 +126,8 @@ class HipEnvelope:
         self._n = 0
 
     def target(self, flex: float, abd: float, k: int = 0) -> np.ndarray:
-        """Side k's ends (k: 0 left, 1 right; the abduction end opened by Wrestler.abd_shift)."""
-        return self.scale * np.array(ends(flex, abd, self.rot0, self.abd0)) + self.shifts[k]
+        """Side k's ends (k: 0 left, 1 right)."""
+        return self.scale * np.array(ends(flex, abd, self.rot0, self.abd0))
 
     def clamp_ik(self, qj: np.ndarray):
         """The IK's clamp for both hips at its planned flexion and abduction (in place)."""
