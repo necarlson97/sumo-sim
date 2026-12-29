@@ -148,6 +148,16 @@ class GripConfig:
     # Flesh: no wrap, so the hold is friction. Squeeze (~500 N for a strong grip)
     #   times the friction of sweaty skin (mu ~0.3-0.4) gives ~150-200 N.
     max_force_flesh: float = 180.0
+    # Wrap (behind $SUMO_WRAP_GRIP, Wrestler._wrap_option): fingers closing round a limb thin enough to
+    #   encircle (a wrist, an ankle) hold as a hook does, not by friction. At the hand, the limb's local
+    #   radius over the hand collider's radius: up to `wrap_full` the full `max_force_wrap` (a big hand's
+    #   thumb meets its fingers round ~20-24 cm, a 3.2-3.8 cm radius: ~0.65 of the 5.6 cm hand ball), fading
+    #   to flesh's hold by `wrap_none` (the hand round half the limb, at best a C). Under the belt's 1500:
+    #   a held wrist can twist out through the thumb's gap. Ballpark (unsourced), like the belt's. On the
+    #   eval bodies that is the forearm's wrist half and the shin's ankle end; never the upper arm, thigh or head.
+    max_force_wrap: float = 900.0
+    wrap_full: float = 0.65
+    wrap_none: float = 1.2
     # Reach: the hand<->anchor stretch at which a full-strength hold (grip 1, fresh,
     # this hand's own max force, before the opponent's grip_resist) slips. Each
     # hold's spring is that force / reach, so every body pulls skin and belt as far

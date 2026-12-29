@@ -6,6 +6,7 @@ import os
 import mujoco
 import numpy as np
 
+from .. import limb_shape
 from ..body import pelvis_height
 from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, STRAT_K, tag_src
 from ..mathutil import clamp, clip, cross, norm
@@ -374,6 +375,20 @@ class Drills(ShikiriStart, OpponentStage):
     hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
     hiki_down = 0.4 if _pull_hiki else 0.0          # m
     pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
+    # the wrist reach (`_wrist_prior`, yank_types; probes only for now, 2026-12-29: with $SUMO_WRAP_GRIP a hand
+    # closed round their wrist holds ~900 N, not the chest's 180): until a hand holds them, the hands go to their
+    # wrists (1: each to the one facing it; 2: both to the wrist on the pull's side, `_pull_side`), closed, held to
+    # their forearms, then the yank as usual. 0 off.
+    hiki_wrist = 0
+    # the stance under the yank (`_yank_prior`; probes only for now, 2026-12-29): with strong holds (the belt, a
+    # wrapped wrist) A pulls under 500 N and falls in 5-7 of 16 helped pull_still episodes, its balance the limit, not
+    # the hold. While it yanks: hips `stance_sink` m under the asked height (A_HEIGHT) and the head target
+    # `stance_lean` m back from where it is (away from them), so the pull leans on my weight. `stance_hold`: all the
+    # while a hand holds them, not only the beat's yank. 0 off.
+    stance_sink = 0.0
+    stance_lean = 0.0
+    stance_hold = False
+    wrist_back = 0.05                # m, the spot up the forearm from its wrist end
     _turn_yaw0 = None
     # the hand-hold's start is in the middle for pull (not shifted toward B's bales).
     # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
@@ -1299,6 +1314,8 @@ class Drills(ShikiriStart, OpponentStage):
             if turn is not None:
                 lab = turn if lab is None else np.where(np.isnan(turn), lab, turn)
             yank = self._yank_prior(env, a)
+            if yank is None:
+                yank = self._wrist_prior(env, a)
             if yank is not None:
                 lab = yank if lab is None else np.where(np.isnan(yank), lab, yank)
             if lab is not None:
@@ -1364,9 +1381,16 @@ class Drills(ShikiriStart, OpponentStage):
             return None
         d, w, B = env.data, env.me, env.opp
         held = [g.active and g.body in B.body_ids for g in w.grips]
-        if not any(held) or (self.yank_hz * env.t) % 1.0 >= self.yank_duty:
+        if not any(held):
+            return None
+        on_beat = (self.yank_hz * env.t) % 1.0 < self.yank_duty
+        if not on_beat and not (self.stance_hold and (self.stance_sink or self.stance_lean)):
             return None
         prior = np.full(len(a), np.nan)
+        if self.stance_sink or self.stance_lean:
+            self._stance(env, prior)
+        if not on_beat:
+            return prior
         u = _toward(env, 0, d.xpos[B.b["pelvis"]])
         u3 = np.array([u[0], u[1], 0.0])
         o, Rh, _ = w.heading(d)
@@ -1381,6 +1405,54 @@ class Drills(ShikiriStart, OpponentStage):
             prior[t0 + 3 * h:t0 + 3 * h + 3] = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -1.0, 1.0)
             prior[A_EFFORT.start + h] = 1.0
             prior[A_GRIP.start + h] = 1.0
+        return prior
+
+    def _stance(self, env, prior):
+        """The stance under the yank into `prior`: A_HEIGHT `stance_sink` under the asked height, the head target
+        `stance_lean` back from the head (away from them)."""
+        from ..wrestler import A_HEIGHT, A_TARGETS
+        d, w = env.data, env.me
+        if self.stance_sink:
+            prior[A_HEIGHT] = float(clip(-self.stance_sink / HEIGHT_RANGE, -1.0, 1.0))
+        if self.stance_lean:
+            u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
+            p = d.site_xpos[w.site["head"]] - self.stance_lean * np.array([u[0], u[1], 0.0])
+            o, Rh, _ = w.heading(d)
+            off = (p - o) @ Rh - w.t_center[4] - w.target_offset[4]
+            k = A_TARGETS.start + 12
+            prior[k:k + 3] = np.clip(np.where(off >= 0, off / w.t_pos[4], off / w.t_neg[4]), -1.0, 1.0)
+
+    def _wrist_prior(self, env, a):
+        """The wrist reach now (`hiki_wrist`, yank_types; NaN but the hand targets, effort and grip), with
+        my grips kept to their forearms, or None: off, or a hand already holds them (the yank's turn)."""
+        from ..wrestler import A_EFFORT, A_GRIP, A_TARGETS
+        if not self.hiki_wrist or self.ep_type not in self.yank_types:
+            return None
+        d, w, B, m = env.data, env.me, env.opp, env.model
+        if any(g.active and g.body in B.body_ids for g in w.grips):
+            return None
+        fore = [m.geom(B.p + "forearm_" + s).id for s in "lr"]
+        env.me.grip_allow = set(fore)
+        spots = []
+        for g in fore:
+            a0, b0, _, _ = limb_shape.ends(m, d, g)
+            ax = b0 - a0
+            spots.append(b0 - self.wrist_back * ax / max(float(norm(ax)), 1e-9))
+        if self.hiki_wrist == 2:
+            self._choose_pull_side(env)
+            yl = [float(env.heading_xy(0, s)[1]) for s in spots]
+            s = spots[int(np.argmax(yl))] if self._pull_side > 0 else spots[int(np.argmin(yl))]
+            spots = [s, s]
+        else:                       # my left hand to the wrist on my left (their right), mine right to theirs left
+            yl = [float(env.heading_xy(0, s)[1]) for s in spots]
+            if yl[0] < yl[1]:
+                spots = spots[::-1]
+        o, Rh, _ = w.heading(d)
+        prior = np.full(len(a), np.nan)
+        prior[A_TARGETS.start:A_TARGETS.start + 6] = self._spot_actions(w, o, Rh, np.array(spots), a).ravel()
+        e = a[A_EFFORT.start:A_EFFORT.start + 2]
+        prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, 2.0 * self.hand_effort - 1.0)
+        prior[A_GRIP] = 1.0
         return prior
 
     def _with_arm_label(self, env, a, prior, row, turn=None):

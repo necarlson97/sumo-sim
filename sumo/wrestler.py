@@ -47,6 +47,9 @@ from .muscles import MuscleModel, _sat_count
 # which sits off where the IK sends the limbs by about roll x tan(pitch) when the crouched pelvis rolls (a quarter of
 # drill steps over 2 deg). Off when unset.
 HEADING_HIP = os.environ.get("SUMO_HEADING_HIP", "0") == "1"
+# Wrap holds (2026-12-29, GripConfig.max_force_wrap, Wrestler._wrap_option): a hand closing round a limb thin enough
+# to encircle (wrist, ankle) holds up to 900 N, not flesh's 180 N of friction. Off when unset.
+WRAP_GRIP = os.environ.get("SUMO_WRAP_GRIP", "") not in ("", "0")
 
 N_ACTIONS = 39
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
@@ -1201,7 +1204,8 @@ class Wrestler:
                 g.force[:] = 0.0
                 if cmd > cfg.engage_threshold and g.cooldown <= 0.0:
                     # prefer the strongest hold among the things this hand touches
-                    options = [grippable[x] for x in touching[h] if x in grippable and (allow is None or x in allow)]
+                    options = [self._wrap_option(d, h, x, grippable[x]) if WRAP_GRIP else grippable[x]
+                               for x in touching[h] if x in grippable and (allow is None or x in allow)]
                     if options:
                         self.latch(d, h, max(options, key=lambda o: o[1]))
                         g.snapped = snapping and snap is not None and g.body == snap[1]
@@ -1244,6 +1248,35 @@ class Wrestler:
                     mujoco.mj_applyFT(self.m, d, F, np.zeros(3), p_h, hand_body, d.qfrc_applied)
                     mujoco.mj_applyFT(self.m, d, -F, np.zeros(3), p_a, g.body, d.qfrc_applied)
         self._grip_fatigue(dt)
+
+    def _wrap_option(self, d: mujoco.MjData, h: int, x: int, option: tuple) -> tuple:
+        """`option` (a flesh `grippable` entry for the opponent's geom x) as a wrap ($SUMO_WRAP_GRIP): its
+        force and reach raised toward GripConfig.max_force_wrap / reach_mawashi by how far round the limb hand
+        h's fingers close (the limb's radius at the hand over the hand ball's: full by `wrap_full`, none from
+        `wrap_none`). Capsules and tapered cones only (a cone's radius where the hand projects on its axis);
+        the belt, spheres and boxes as they were."""
+        cfg, m = self.cfg.grip, self.m
+        if option[2] != cfg.max_force_flesh:
+            return option                     # (the belt)
+        t = int(m.geom_type[x])
+        if t == mujoco.mjtGeom.mjGEOM_CAPSULE:
+            r = float(m.geom_size[x][0])
+        else:
+            e = limb_shape.ends(m, d, x)
+            if e is None:
+                return option
+            a, b, ra, rb = e
+            ab = b - a
+            p = d.site_xpos[self.site[EFFECTORS[h]]]
+            s = float(np.clip((p - a) @ ab / max(float(ab @ ab), 1e-12), 0.0, 1.0))
+            r = ra + (rb - ra) * s
+        k = float(np.clip((cfg.wrap_none - r / float(m.geom_size[self.hand_geoms[h]][0]))
+                          / (cfg.wrap_none - cfg.wrap_full), 0.0, 1.0))
+        if k <= 0.0:
+            return option
+        body, f, base, reach = option
+        base_w = base + k * (cfg.max_force_wrap - base)
+        return (body, f * base_w / base, base_w, reach + k * (cfg.reach_mawashi - reach))
 
     def latch(self, d: mujoco.MjData, h: int, option: tuple[int, float, float, float]):
         """Hand h takes hold where it is of `option` (a `grippable` entry: body, max force, base

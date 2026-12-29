@@ -102,6 +102,7 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 SWITCHES = [
     "SUMO_PULL_POWER",                   # (Drills._pull_power: pull's down, snap, twist and hands-on-while-pulling pay, 1; trial pull_power)
     "SUMO_PULL_HIKI",                    # (Drills._pull_hiki: pull_still's yank 40 cm down and 40 cm in; the snap scored from 0.06 x my weight; trial pull_hiki)
+    "SUMO_WRAP_GRIP",  # (Wrestler._wrap_option: a hand round a wrist or ankle holds up to 900 N, not flesh's 180; trial wrap_grip)
     "SUMO_HEADING_HIP",                  # (wrestler.HEADING_HIP: the heading's yaw from the hip line, the IK's frame, 1; trial heading_hip)
 ]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
