@@ -281,7 +281,7 @@ def main():
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
-    from sumo.train_info import _num_timesteps, chunk_eta, side_bars, summarize
+    from sumo.train_info import _num_timesteps, chunk_eta, side_bars, summarize, trials_on
     from sumo.wrestler import gait_params
     import ladder
 
@@ -540,6 +540,12 @@ def main():
             bars = []
         if bars:
             meta["side_bars"] = bars
+        try:            # the open trials that touch this episode (the gate block tags it: docs/trials.md)
+            tr = [] if past else trials_on(run, own_stage, getattr(env.stage, "ep_type", None))
+        except Exception:
+            tr = []
+        if tr:
+            meta["trials"] = tr
         pool = getattr(env.stage, "opponent_pool", None)
         if pool:        # self-play: the learner's generation, and which pool snapshot B is (sumo/generations.py)
             from sumo import generations

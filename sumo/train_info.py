@@ -625,13 +625,228 @@ def side_bars(run: str) -> list[dict]:
     schedules a run takes part in, each {"key", "frac" 0..1, "color" (a Style name or hex),
     "tip", optional "ticks" (fractions), optional "label" (a line of text under the run's name, as
     the chunk's)}. A source returns None unless the run is in it; add one by adding it here.
-    Now: the running A/B's (ab_bar)."""
+    Now: the running A/B's (ab_bar) and the trials on the run (trial_bars). A bar may also carry "chips" ([{text,
+    color}] beside its label), "label_color", and "frac" None for a line with no bar."""
     bars = []
     try:
         bars.append(ab_bar(run))
     except Exception:       # (a nicety: never stop live.py for it)
         pass
+    try:
+        bars.extend(trial_bars(run))
+    except Exception:
+        pass
     return [b for b in bars if b]
+
+
+# ---------------------------------------------------------------- trials (docs/trials.md)
+
+TRIAL_JUDGE_S = 45 * 60     # a trial's judging (evals, probes, the rule) when no earlier trial says how long it takes
+VERDICT_KEEP_S = 24 * 3600  # how long a verdict stays on the card while its switch is still in the code
+TOUCH_COLORS = ["sky", "mint", "coral", "butter", "#e8a87c", "#8fb8a8", "#b0a4d8", "#d4a5a5"]
+VERDICT_COLORS = {"HELPED": "#2f9e6f", "HARMED": "coral", "NOT HELPED": "ink"}
+
+
+def _queue_dir() -> str:
+    return os.path.join(run_dirs.RUNS, "ab_queue")
+
+
+def _queue_items() -> list[tuple[dict, dict]]:
+    """(status, spec) of every queue item, in queue order."""
+    out = []
+    for d in glob.glob(os.path.join(_queue_dir(), "*", "status.json")):
+        st, spec = _read_json(d), _read_json(os.path.join(os.path.dirname(d), "spec.json"))
+        if isinstance(st, dict) and isinstance(spec, dict):
+            out.append((st, spec))
+    return sorted(out, key=lambda x: x[0].get("order", 0))
+
+
+def _touches(spec: dict) -> list[str] | None:
+    t = spec.get("touches")
+    return list(t) if spec.get("phase") == "live" and t else None
+
+
+def _touch_chips(spec: dict) -> list[dict]:
+    """A chip per area a trial touches, each area always the same colour (so the same colour on two bars is an
+    overlap); "everything" for a trial without the list."""
+    import zlib
+    t = _touches(spec)
+    if t is None:
+        return [{"text": "everything", "color": "ink"}]
+    return [{"text": a, "color": TOUCH_COLORS[zlib.crc32(a.encode()) % len(TOUCH_COLORS)]} for a in t]
+
+
+def _clash(a: dict, b: dict) -> bool:
+    ta, tb = _touches(a), _touches(b)
+    return ta is None or tb is None or bool(set(ta) & set(tb))
+
+
+def _runner() -> dict | None:
+    """The queue's runner (runner.json) if its process is alive."""
+    r = _read_json(os.path.join(_queue_dir(), "runner.json"))
+    from sumo import ladder_pid
+    try:
+        return r if isinstance(r, dict) and ladder_pid.start_token(int(r["pid"])) is not None else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+_SWITCH_CACHE: list = [None, set()]
+
+
+def _open_switches() -> set:
+    """The switches still in the code: the names in scripts/ab_queue.py's SWITCHES (a bake or a deletion takes the
+    entry out; cached by the file's mtime)."""
+    p = os.path.join(os.path.dirname(run_dirs.RUNS), "scripts", "ab_queue.py")
+    try:
+        m = os.path.getmtime(p)
+        if _SWITCH_CACHE[0] != m:
+            txt = open(p, encoding="utf-8").read()
+            block = re.search(r"^SWITCHES = \[(.*?)^\]", txt, re.S | re.M)
+            _SWITCH_CACHE[:] = [m, set(re.findall(r'"(SUMO_\w+)"', block.group(1))) if block else set()]
+    except OSError:
+        pass
+    return _SWITCH_CACHE[1]
+
+
+def _own_switches(pr: dict) -> dict:
+    b, a = pr.get("switches_before", {}), pr.get("switches_after", {})
+    return {k: a.get(k, "") for k in set(b) | set(a) if b.get(k, "") != a.get(k, "")}
+
+
+def _judge_s() -> float:
+    """How long judging took on the last trials: "judged" minus their window's last chunk's gate eval is not kept,
+    so the stamp `judging` (ab_queue run_probation) to `judged`; the default until one has both."""
+    rows = sorted((st["judged"], _epoch(st["judged"]) - _epoch(st["judging"]))
+                  for st, _ in _queue_items() if st.get("judging") and st.get("judged"))
+    last = [r[1] for r in rows[-5:] if r[1] > 0]
+    return sorted(last)[len(last) // 2] if last else TRIAL_JUDGE_S
+
+
+def trial_bars(run: str) -> list[dict]:
+    """The trials on `run` (the queue's live items, docs/trials.md), for the training card: a butter bar per open
+    trial (its window's chunks, the one underway counted by its steps, then judging; a tick where the window
+    ends), its touches as chips; one muted line for queued trials and whom each waits for; and the verdicts of
+    the last day whose switch is still in the code (bake or delete it)."""
+    from sumo.ladder_log import train_lines
+    items = _queue_items()
+    out, now = [], time.time()
+    clock = lambda e: time.strftime("%H:%M", time.localtime(e))
+    runner = _runner()
+    trains = None
+    open_ = [(st, sp) for st, sp in items if st.get("state") == "probation" and st.get("run") == run]
+    for st, spec in open_:
+        if trains is None:
+            trains = train_lines()
+        pr, name = st["probation"], st["name"]
+        chunks = int(pr.get("chunks", 1))
+        n = sum(1 for t in trains if t.stage == st.get("stage") and t.t >= pr["since"])
+        ch = chunk_eta(run, st.get("stage", ""))
+        underway = ch is not None and n >= 1
+        done = n - (1 if underway else 0) + (ch["done"] / max(ch["steps"], 1) if underway else 0.0)
+        per = (ch["steps"] / ch["rate"]) if ch and ch.get("rate") else None
+        t_judge = _judge_s()
+        judging = st.get("judging") or (n >= chunks and not underway)
+        if judging:
+            t0 = _epoch(st["judging"]) if st.get("judging") else now
+            frac = chunks / (chunks + t_judge / (per or 3 * 3600)) + 0.0
+            frac += (1 - frac) * min(now - t0, 0.97 * t_judge) / t_judge
+            where, t_end = "judging", t0 + t_judge
+        else:
+            left = chunks - done
+            t_end = None
+            if per:
+                end_now = ch.get("gate_end") or ch.get("train_end") if underway else now
+                t_end = (end_now or now) + max(0.0, chunks - n) * per + t_judge
+            span = chunks + t_judge / (per or 3 * 3600)
+            frac = done / span
+            where = f"{min(n, chunks) if underway else min(n + 1, chunks)}/{chunks}" + (
+                "" if underway else " (ladder idle)")
+        tick = chunks / (chunks + t_judge / (per or 3 * 3600))
+        warn = "" if runner else " · NO RUNNER"
+        label = f"trial {name} · {where}" + (f" · ~{clock(t_end)}" if t_end else "") + warn
+        own = _own_switches(pr)
+        tip = (f"Trial {name} (runs/ab_queue/{name}): {spec.get('question', '')}\n"
+               f"Switches on: {', '.join(f'{k}={v}' for k, v in own.items()) or 'none'}, since {pr['since'][5:16]}.\n"
+               f"Window: {chunks} chunks of the ladder, then the rule ({spec.get('probation', {}).get('decide')}) "
+               f"judges the policy now against its rollback point (~{round(t_judge / 60)} min; the tick).\n"
+               f"Touches: {', '.join(_touches(spec) or ['everything (runs alone)'])}; trials touching none of "
+               "these can run beside it.\n"
+               "HARMED rolls the run and the switch back; HELPED is baked; NOT HELPED is deleted (docs/trials.md)."
+               + (f"\nIts window restarted when another trial was rolled back." if pr.get("restarted") else "")
+               + ("" if runner else "\nThe queue's runner isn't running: `ab_queue.py run` (or `add`) starts it."))
+        out.append({"key": f"trial_{name}", "frac": max(0.0, min(1.0, frac)), "color": "butter",
+                    "ticks": [round(tick, 4)], "tip": tip, "label": label, "chips": _touch_chips(spec)})
+    # queued trials, and whom each waits for
+    queued = [(st, sp) for st, sp in items if st.get("state") == "queued"]
+    if queued and (open_ or any(sp.get("stage") == _stage_of(run) for _, sp in queued)):
+        side = bool(runner and runner.get("side_by_side"))
+        parts, tips = [], []
+        everyone = [(st, sp) for st, sp in items if st.get("state") in ("probation", "running")]
+        for k, (st, sp) in enumerate(queued):
+            if sp.get("phase") != "live":
+                why = "two-arm, runs alone"
+            else:
+                ahead = [o for o in everyone + queued[:k] if _clash(sp, o[1]) or not side]
+                why = ("waits for " + ", ".join(o[0]["name"] for o in ahead)) if ahead else "starts after this chunk"
+            parts.append(f"{st['name']} ({', '.join(_touches(sp) or ['everything'])}) · {why}")
+            tips.append(f"{st['name']}: {sp.get('question', '')}")
+        tip = ("Queued trials, in order. One waits for every open or earlier queued trial it shares an area with "
+               "(its touches); the rest start beside them, one per chunk end.\n" + "\n".join(tips)
+               + ("" if side else "\nThe runner now running predates side-by-side trials, so these go one at a time "
+                  "until it next starts."))
+        trial = next((b for b in reversed(out) if b["key"].startswith("trial_")), None)
+        if trial:       # (the card is full at 720p: a count on the trial's line, the list in its tooltip)
+            trial["label"] += f" · {len(queued)} queued"
+            trial["tip"] += "\n\n" + tip.replace("\n", "\n", 1) + "\n" + "\n".join(parts)
+        else:
+            out.append({"key": "trials_queued", "frac": None, "label": "queued: " + "  ·  ".join(parts), "tip": tip})
+    # verdicts still waiting on a bake or a deletion
+    live_sw = _open_switches()
+    for st, spec in items:
+        v = st.get("probation_verdict") or {}
+        if st.get("state") not in ("kept", "rolled_back") or not st.get("judged") or st.get("run") != run:
+            continue
+        if now - _epoch(st["judged"]) > VERDICT_KEEP_S:
+            continue
+        own = _own_switches(st.get("probation", {}))
+        if not own or not (set(own) & live_sw):
+            continue
+        verdict = v.get("verdict") or ("NOT HELPED" if st["state"] == "kept" else "HARMED")
+        todo = {"HELPED": "bake it", "NOT HELPED": "delete the switch", "HARMED": "delete the switch's code"}[verdict]
+        out.append({"key": f"verdict_{st['name']}", "frac": None, "label_color": VERDICT_COLORS[verdict],
+                    "label": f"{st['name']}: {verdict} · {todo}",
+                    "chips": _touch_chips(spec),
+                    "tip": f"Trial {st['name']} judged {st['judged'][5:16]}: {v.get('why', '')}\n"
+                           f"Its switch ({', '.join(own)}) is still in the code: {todo} (docs/trials.md \"Verdicts\"). "
+                           "No new trial's switch work should start until it is."})
+    return out
+
+
+def trials_on(run: str, stage: str, ep_type: str | None) -> list[dict]:
+    """The open trials on `run` that touch this episode (its type, the type's family such as pull for
+    pull_still, or its stage), for the gate block's tag: [{name, touches, switches}]; a trial without touches
+    touches every episode."""
+    out = []
+    keys = {k for k in (ep_type, stage) if k}
+    for st, spec in _queue_items():
+        if st.get("state") != "probation" or st.get("run") != run or st.get("stage") != stage:
+            continue
+        t = _touches(spec)
+        if t is None or any(a in keys or (ep_type or "").startswith(a + "_") for a in t):
+            out.append({"name": st["name"], "touches": t or ["everything"],
+                        "switches": _own_switches(st.get("probation", {}))})
+    return out
+
+
+def _stage_of(run: str) -> str | None:
+    t = None
+    try:
+        from sumo.ladder_log import last_train
+        t = last_train(run=run)
+    except Exception:
+        pass
+    return t.stage if t else None
 
 
 AB_EVAL_DEFAULT = 15 * 60   # an A/B's evals, probes and decision, when no earlier A/B says how long they take

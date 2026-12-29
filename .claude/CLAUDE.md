@@ -55,7 +55,10 @@ loaded), `viewer` after editing `godot_viewer/`, `both` for both; don't kill the
 as 8x and saved ~10% of the viewer's GPU, off is jagged (`runs/msaa_live/`). The header's icon (`status_icon.gd`, from live.py's `live_status.json`) says what is working: a
 pulsing mint ring the ladder training the shown run, a mint / lilac split disc an A/B's arms (`ab_arms`,
 `ladder_pid.ab_arms()`: the shown arm's half pulses, both still on the ladder run it paused; lilac header; the training card then has the A/B's line and lilac
-bar, `train_info.ab_bar`: arms' training, a tick, then evals timed by the last A/Bs, verdict ETA), an
+bar, `train_info.ab_bar`: arms' training, a tick, then evals timed by the last A/Bs, verdict ETA; an open trial a butter bar
+under its line, `train_info.trial_bars`: its touches as chips, window chunks, verdict ETA, queued count; a verdict whose switch
+is still in the code a coloured line; the gate head a "trial NAME" tag when the episode's type is one a trial touches,
+meta "trials"), an
 hourglass evals only, a skull nothing, a stopped clock a hung trainer. Clicking a past rung in the ladder card (passed below, or ↺ / ◐ above a detour) has
 live.py play that rung's stage with the same policy, as its rehearsal workers see it (curricula
 finished; passed: top dials, worked on: its own difficulty), its goals on the number keys;

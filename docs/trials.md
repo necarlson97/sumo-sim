@@ -61,6 +61,11 @@ share, which is why anything that might show there belongs in `touches`. A trial
 chunks every other open trial trained since it went on, so their windows start again; one that went on after it gets
 the restored policy as its rollback point. Trials start one at a time, each after the running chunk ends.
 
+The live viewer's training card shows each open trial on the run (`train_info.trial_bars`): its touches as chips, a butter
+bar over its window and judging, the verdict's ETA and how many trials are queued (the list, and whom each waits for, in
+its tooltip); after a verdict, a line in its colour until the switch is baked or deleted. The gate block's head tags an
+episode whose type a trial touches (`trial NAME`): its numbers may be moving with the switch.
+
 ### Which settings for which question
 
 | Question | Measure | Episodes | Window |

@@ -240,6 +240,7 @@ var training: Dictionary = {}
 var chunk: Dictionary = {}     # live only: the ladder's chunk underway (train_info.chunk_eta)
 var side_bars: Array = []      # live only: one-off schedules the run is in, the running A/B's (train_info.side_bars)
 var pick_rungs := false        # live only: ladder rungs can be clicked (rung_picked); set before setup()
+var trials: Array = []        # live: the open trials that touch this episode (meta "trials", train_info.trials_on)
 var gate_type := ""            # the episode type the gate block shows ("" all: the mix the gate judges); meta "goal"
 var shown_stage := ""          # the stage this replay is of (meta "stage"; a past rung's when live.py shows one)
 var asked_stage = null         # live: a rung clicked whose replay hasn't arrived yet (null: none)
@@ -299,6 +300,7 @@ func setup(data: Dictionary) -> void:
 	side_bars = data.get("meta", {}).get("side_bars", [])
 	shown_stage = str(data.get("meta", {}).get("stage", ""))
 	gate_type = str(data.get("meta", {}).get("goal", ""))
+	trials = data.get("meta", {}).get("trials", [])
 	shown_body = str(data.get("meta", {}).get("body_req", ""))
 	pick_bodies = pick_rungs and (data.get("meta", {}).get("body", {}) as Dictionary).get("difficulty") != null
 	dt = data.get("dt", 0.02)
@@ -399,13 +401,11 @@ func _card() -> PanelContainer:
 	col.add_child(Style.label(sub, 11, Style.INK_SOFT, 700))
 	if not chunk.is_empty():
 		col.add_child(_chunk_label())
-	for sb in side_bars:          # a labelled side bar (the A/B's): its line of text, its bar full width under it
+	for sb in side_bars:          # a labelled side bar (the A/B's, a trial's): its line, its bar full width under it
 		if str(sb.get("label", "")) != "":
-			var sl := Style.label(str(sb["label"]), 11, Style.INK_SOFT, 700)
-			sl.mouse_filter = Control.MOUSE_FILTER_PASS
-			sl.tooltip_text = str(sb.get("tip", ""))
-			col.add_child(sl)
-			col.add_child(_side_bar(sb))
+			col.add_child(_side_line(sb))
+			if sb.get("frac") != null:     # (a queued-trials line or a verdict has none)
+				col.add_child(_side_bar(sb))
 
 	var evals: Array = training.get("evals", [])
 	var gate = training.get("gate")
@@ -431,7 +431,7 @@ func _card() -> PanelContainer:
 				("\nEach evaluation plays only a few %s episodes per body, so these numbers are\n" % typed +
 				"its last %d evaluations together." % int(last.get("pooled", {}).get("chunks", 1))
 				if int(last.get("pooled", {}).get("chunks", 1)) > 1 else "")
-		col.add_child(head)
+		col.add_child(_trial_tag(head))
 		var bodies: Dictionary = last.get("bodies", {})
 		var success_ok: bool = gate is float and float(last.get("success", 0.0)) >= gate
 		col.add_child(_gate_row(("passed %s tests" % typed.replace("_", " ") if typed != "" else "passed tests") +
@@ -477,7 +477,7 @@ func _card() -> PanelContainer:
 		var head := Style.label("GATE TO THE NEXT STAGE", 10, Style.INK_SOFT, 800)
 		head.mouse_filter = Control.MOUSE_FILTER_PASS
 		head.tooltip_text = _gate_tip(gate, _gate_conds(training)) + "\n\nNo gate evaluation yet (one after each training chunk)."
-		col.add_child(head)
+		col.add_child(_trial_tag(head))
 		col.add_child(_gate_row("passed tests", "—", " / %.2f" % gate if gate is float else "", false,
 			"success: the share of the test episodes that %s.\nNo gate evaluation yet." % _success_meaning()))
 		_forward_rows(col)
@@ -1430,6 +1430,70 @@ func _progress_bars() -> Control:
 		if str(sb.get("label", "")) == "":     # (labelled ones go under their line: _card)
 			box.add_child(_side_bar(sb))
 	return box
+
+
+## The gate's head, with a butter tag after it per open trial that touches this episode: its numbers may be
+## moving with the trial's switch, not training alone (docs/trials.md).
+func _trial_tag(head: Label) -> Control:
+	if trials.is_empty():
+		return head
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(head)
+	for tr in trials:
+		var sw: Dictionary = tr.get("switches", {})
+		var tip := "This episode's type is one trial %s touches (%s): its switch%s %s on in training since the trial " % [
+			str(tr.get("name", "")), ", ".join(tr.get("touches", [])), "es" if sw.size() > 1 else "",
+			", ".join(sw.keys().map(func(k): return "%s=%s" % [k, sw[k]]))] + \
+			"began, so the gate's numbers for it may move with the trial, not with training alone.\n" + \
+			"The trial's bar on the training card says when it is judged."
+		row.add_child(_chip("trial " + str(tr.get("name", "")), Style.BUTTER, tip))
+	return row
+
+
+## A labelled side bar's line: its text (in "label_color" if given, wrapping), then its "chips" (a trial's
+## touches, each area always one colour: train_info._touch_chips) as small rounded tags.
+func _side_line(sb: Dictionary) -> Control:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 5)
+	row.add_theme_constant_override("v_separation", 2)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.tooltip_text = str(sb.get("tip", ""))
+	var c := Style.INK_SOFT if sb.get("label_color") == null else _bar_color(str(sb["label_color"]))
+	var sl := Style.label(str(sb["label"]), 11, c, 800 if sb.get("label_color") != null else 700)
+	sl.mouse_filter = Control.MOUSE_FILTER_PASS
+	sl.tooltip_text = row.tooltip_text
+	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sl.custom_minimum_size.x = 120
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL if sb.get("chips", []).is_empty() else Control.SIZE_FILL
+	if not sb.get("chips", []).is_empty():
+		sl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	for ch in sb.get("chips", []):
+		row.add_child(_chip(str(ch.get("text", "")), _bar_color(str(ch.get("color", "ink"))), row.tooltip_text))
+	row.add_child(sl)
+	return row
+
+
+func _chip(text: String, c: Color, tip: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = c.lerp(Color.WHITE, 0.55)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 0
+	sb.content_margin_bottom = 0
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.tooltip_text = tip
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var l := Style.label(text, 10, c.darkened(0.45), 800)
+	l.mouse_filter = Control.MOUSE_FILTER_PASS
+	l.tooltip_text = tip
+	p.add_child(l)
+	return p
 
 
 func _side_bar(sb: Dictionary) -> MiniBar:

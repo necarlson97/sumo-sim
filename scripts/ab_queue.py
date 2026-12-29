@@ -936,6 +936,7 @@ def restart_windows(after: str, since: str, restored: str):
             shutil.rmtree(os.path.join(d, "rollback"), ignore_errors=True)
             snapshot(restored, os.path.join(d, "rollback"))
         pr["since"] = now()
+        pr["restarted"] = after
         set_status(s_["name"], probation=pr)
         note(f"trial {s_['name']}: window restarted ({after} was rolled back; "
              + ("its rollback point is now the restored policy)" if moved else "its rollback point stays)"))
@@ -956,6 +957,7 @@ def run_probation(name: str, dry=False) -> bool:
     while not probation_due(name):
         relaunch_ladder()      # (does nothing while it runs; brings it back if it died)
         time.sleep(POLL * 4)
+    set_status(name, judging=now())     # (the live viewer's trial bar: judging, and how long judging takes)
     stop_ladder(run, "now")
     live = os.path.join(LIVE, run)
     passed = not os.path.isdir(live)     # the rung passed: the ladder moved its folder to runs/<run>
@@ -1010,7 +1012,7 @@ def cmd_run(a):
             return
         log = open(RUNNER_LOG, "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
-        write_json(RUNNER_FILE, {"pid": os.getpid(), "started": now()})
+        write_json(RUNNER_FILE, {"pid": os.getpid(), "started": now(), "side_by_side": True})
         for s in items():
             if s["state"] == "running":
                 set_status(s["name"], state="interrupted", why="the runner stopped while it ran: look at it by hand")
