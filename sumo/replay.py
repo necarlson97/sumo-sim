@@ -414,7 +414,7 @@ def build_replay(env, frames: list[np.ndarray], meta: dict | None = None,
                     r = {**r, "bal": [b[0]] + [v if i % 2 == 0 else round(-v, 4) for i, v in enumerate(b[1:])]}
                 if r is not None and "pull" in r:
                     q = r["pull"]
-                    r = {**r, "pull": [None if h is None else [h[0], h[1], _pos(h[2])] for h in q[:2]]
+                    r = {**r, "pull": [None if h is None else [h[0], h[1], *[_pos(v) for v in h[2:]]] for h in q[:2]]
                          + [xz(q[2]), q[3], q[4]]}
                 rows.append(r)
             hd["rows"] = rows

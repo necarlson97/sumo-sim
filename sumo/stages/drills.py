@@ -1031,7 +1031,8 @@ class Drills(ShikiriStart, OpponentStage):
         assist's], for the viewer's weight gauges, weight_gauge.gd), and on a pull-slot episode's frames
         while a hand holds them "pull" ([hand_l, hand_r, dir, yank, pulls]: each hand null, or [my pull on
         them toward me, N (minus the grip's force on my hand along B -> me, as the yank and the pull assist
-        measure it; negative: pushing), the pull assist's, N, the hold's anchor, world]; dir B -> me, world
+        measure it; negative: pushing), the pull assist's, N, the hold's anchor, world, and the hold's whole force on
+        them, N, world xyz (minus the grip's force on my hand: the arrows' direction, from 2026-12-29)]; dir B -> me, world
         xy, unit; the tracker's yank, 0..1, and its count of fresh pulls (strategies.YANK_PULSE), for the
         viewer's pull arrows, drill_help.gd)."""
         row = {}
@@ -1102,7 +1103,7 @@ class Drills(ShikiriStart, OpponentStage):
                 continue
             p = d.xpos[g.body] + d.xmat[g.body].reshape(3, 3) @ g.local
             hands.append([round(-float(g.force[:2] @ u), 1), round(float(assist[i]), 1),
-                          [round(float(x), 4) for x in p]])
+                          [round(float(x), 4) for x in p], [round(-float(x), 1) for x in g.force]])
         if all(h is None for h in hands):
             return None
         tr = self.tracker
