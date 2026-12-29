@@ -988,7 +988,7 @@ any pair of bodies), near the clay a spot on it, else the limb goes free with it
 always frees). The stare-down's spots go to the same file (stare_down.gd `SPOTS` the defaults, `spec()` shared), its
 joints to poses.gd's `scene_*` poses. Revert drops an entry's edits; Copy gives the merged pose to fold into code.
 **Reference photos**: `references/kimarite/<id>/` or `references/scenes/<scene>/` (gitignored: study copies, never
-committed or shipped) show in a panel (R, [ ] step); O lays one over the view, cropped to its shape, at the slider's
+committed or shipped) show at the top of the tab's right panel (R, [ ] step); O lays one over the view, cropped to its shape, at the slider's
 opacity, and "Save view" keeps the camera beside it (`<photo>.view.json`), restored whenever it is overlaid.
 `--pair-selftest --pair-edits=F:\abs\scratch.json` drives the real drag handlers unattended and prints what each stored.
 

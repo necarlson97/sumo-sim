@@ -24,8 +24,8 @@ extends Control
 ## it into kimarite_poses.gd by hand).
 ##
 ## Reference photos (`--refs`, R): any pictures in references/kimarite/<id>/ or
-## references/scenes/<scene>/ (gitignored: never committed, never shipped) show in a panel over
-## the view; [ ] steps through them, click the thumbnail to enlarge it. O (`--overlay[=ALPHA]`)
+## references/scenes/<scene>/ (gitignored: never committed, never shipped) show at the top of the
+## right panel (the middle is kept for the poses); [ ] steps through them, click the thumbnail to enlarge it. O (`--overlay[=ALPHA]`)
 ## lays the photo over the view at the slider's opacity, the view cropped to the photo's shape;
 ## "Save view" keeps the camera (yaw, height, distance, lens) beside the photo
 ## (<photo>.view.json, gitignored too), and it comes back whenever that photo is overlaid.
@@ -59,6 +59,7 @@ const SNAP := 0.10           # m from a body's surface a let-go hand / foot hold
 const CLAY_HAND := 0.12      # a hand let go this low (m) is put on the clay
 const CLAY_FOOT := 0.14      # ... and a foot (its ankle)
 const PICK_PX := 16.0
+const REF_W := 340.0          # the reference thumbnail's width: the right panel's
 const PHOTO_EXT := ["png", "jpg", "jpeg", "webp"]
 
 ## Set by the library: writes Poses.live into poses.gd (scene joints).
@@ -121,7 +122,7 @@ var overlay_on := false
 var overlay_alpha := 0.5
 var ref_i := 0
 var _refs: Array = []         # absolute paths for this entry
-var _ref_panel: PanelContainer
+var _ref_panel: VBoxContainer     # the reference section, at the top of the right panel
 var _ref_thumb: TextureRect
 var _ref_name: Label
 var _ref_alpha: HSlider
@@ -1030,7 +1031,7 @@ func _show_ref() -> void:
 	var tex: Texture2D = _tex(_refs[ref_i]) if not _refs.is_empty() else null
 	_ref_thumb.texture = tex
 	_ref_thumb.visible = tex != null
-	var sz := Vector2(460, 345) if _ref_big else Vector2(240, 180)
+	var sz := Vector2(REF_W, 440) if _ref_big else Vector2(REF_W, 230)
 	_ref_thumb.custom_minimum_size = sz
 	if _refs.is_empty():
 		_ref_name.text = "No photos yet: put some in\nreferences/%s/%s/" % ["kimarite" if not _is_scene() else "scenes", _e()["id"]]
@@ -1199,7 +1200,6 @@ func _build_ui() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.visible = false
 	frame.add_child(_overlay)
-	_build_ref_panel(stage)
 	_status = Style.label("", 13, Style.INK_SOFT, 600)
 	var foot := MarginContainer.new()
 	for side in ["left", "bottom"]:
@@ -1216,6 +1216,7 @@ func _build_ui() -> void:
 	rv.add_theme_constant_override("separation", 4)
 	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(rv)
+	_build_ref_panel(rv)
 	var sides := HBoxContainer.new()
 	rv.add_child(sides)
 	for s in SIDES:
@@ -1298,26 +1299,23 @@ func _build_ui() -> void:
 	_fill_list()
 
 
-func _build_ref_panel(stage: Control) -> void:
-	_ref_panel = PanelContainer.new()
-	_ref_panel.add_theme_stylebox_override("panel", Style.box(Color(Style.PAPER, 0.94), 12, Vector2(10, 10)))
-	_ref_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_ref_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_ref_panel.position = Vector2(-10, 10)
+## The reference photos' section, first in the right panel (`parent`), hidden until R / --refs:
+## the view in the middle stays the poses'.
+func _build_ref_panel(parent: Control) -> void:
+	_ref_panel = VBoxContainer.new()
+	_ref_panel.add_theme_constant_override("separation", 6)
 	_ref_panel.visible = false
-	stage.add_child(_ref_panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	_ref_panel.add_child(v)
+	parent.add_child(_ref_panel)
+	var v := _ref_panel
 	v.add_child(Style.label("Reference", 15))
 	_ref_name = Style.label("", 12, Style.INK_SOFT, 600)
 	v.add_child(_ref_name)
 	_ref_thumb = TextureRect.new()
 	_ref_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_ref_thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_ref_thumb.custom_minimum_size = Vector2(240, 180)
+	_ref_thumb.custom_minimum_size = Vector2(REF_W, 230)
 	_ref_thumb.mouse_filter = Control.MOUSE_FILTER_STOP
-	_ref_thumb.tooltip_text = "click: bigger / smaller"
+	_ref_thumb.tooltip_text = "click: taller / shorter"
 	_ref_thumb.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_ref_big = not _ref_big
@@ -1337,7 +1335,7 @@ func _build_ref_panel(stage: Control) -> void:
 	_ref_alpha.min_value = 0.05
 	_ref_alpha.max_value = 1.0
 	_ref_alpha.step = 0.05
-	_ref_alpha.custom_minimum_size.x = 200
+	_ref_alpha.custom_minimum_size.x = REF_W
 	_ref_alpha.value_changed.connect(func(a: float) -> void:
 		overlay_alpha = a
 		if _overlay:
@@ -1347,6 +1345,7 @@ func _build_ref_panel(stage: Control) -> void:
 	v.add_child(acts)
 	_button(acts, "Save view", _save_view)
 	_button(acts, "Open folder", _open_refs_dir)
+	v.add_child(HSeparator.new())
 
 
 func _spin(lo: float, hi: float, step: float) -> SpinBox:
