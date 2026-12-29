@@ -447,7 +447,7 @@ an ending is what the replay was named when it was recorded (older replays keep 
 `assets/kimarite_deck/<id>_0|1.png`, the museum's poses (fixed pair) as coverage masks per class (winner / loser skin
 and mawashi, clay, straw), baked by `-- --masks [--only=a,b]` on the museum (`deck_masks.gd`, through `KPoses.pose`, so Pairs edits are in
 them; `masks.json` keeps each pose's fingerprint, the deck's status line says how many cards' art is out of date, and
-`--masks --stale` re-bakes just those) and laid in colours with ink lines by `deck_card.gdshader`. `-- [--deck=all|canon|honbasho|ID] [--category=ID]
+`--masks --stale` re-bakes just those) and laid in flat colours by `deck_card.gdshader` (no ink lines: `--card-ink=K` / I to compare; sky, clay and straw near white). `-- [--deck=all|canon|honbasho|ID] [--category=ID]
 [--shot=F:\abs\out.png]`.
 
 The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a

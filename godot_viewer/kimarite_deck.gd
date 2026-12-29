@@ -2,7 +2,7 @@ extends Control
 ## The kimarite deck: every bout ending as a card, coloured once a replay ended that way.
 ##
 ##   godot --path godot_viewer res://kimarite_deck.tscn -- [--deck=all|canon|honbasho|WRESTLER_ID]
-##         [--category=ID] [--reindex] [--shot=F:\abs\out.png]
+##         [--category=ID] [--reindex] [--card-ink=K] [--shot=F:\abs\out.png]
 ##
 ## Opens on the categories (data/kimarite.json's seven plus "rulings": hikiwake, dotai and
 ## hansoku, which are bout endings but no kimarite); click one for its cards, Esc / Backspace
@@ -22,7 +22,8 @@ extends Control
 ## The art is deck_masks.gd's bake of the kimarite museum's poses (assets/kimarite_deck/, laid in
 ## colours by deck_card.gdshader); the counts are runs/kimarite_deck/index.json from
 ## scripts/kimarite_deck.py (sumo/kimarite_deck.py), which this runs when the index is missing or
-## a day old (R or `--reindex` runs it now; it only opens new or changed replays).
+## a day old (R or `--reindex` runs it now; it only opens new or changed replays). The art's ink lines
+## are `--card-ink=K` opaque (0 by default: none; 0.9 was the first look); I toggles them.
 
 const Style = preload("res://style.gd")
 const CardShader = preload("res://deck_card.gdshader")
@@ -32,6 +33,9 @@ const MASK_DIR := "res://assets/kimarite_deck"
 const ART_ASPECT := 640.0 / 560.0      # deck_masks.gd SIZE
 const CARD := Vector2(204, 0)        # (height: the content's)
 const CAT_CARD := Vector2(266, 0)
+const SKY_WHITE := 0.8                 # the art's sky, dohyo and straw near white: share to white
+const CLAY_K := 0.22                   # the mound, from the sky toward the clay
+const STRAW_K := 0.3                   # the bales, from the sky toward the straw
 const INDEX_STALE := 86400.0           # s: reindex on open past this age
 const UNSEEN_WASH := 0.82
 const PROP_GREY := 0.72                # a drill dummy's skin lightness (Style.recolor's greys)
@@ -66,6 +70,7 @@ var status: Label
 var deck_ids: Array = []
 
 var _reindex: Thread
+var card_ink := 0.0               # the art's ink lines' opacity (deck_card.gdshader ink)
 var _shot := ""
 var _shot_wait := -1.0
 
@@ -105,6 +110,8 @@ func _ready() -> void:
 			category = arg.substr(11)
 		elif arg == "--reindex":
 			reindex = true
+		elif arg.begins_with("--card-ink="):
+			card_ink = float(arg.substr(11))
 		elif arg.begins_with("--shot="):
 			_shot = arg.substr(7)
 	_build_ui()
@@ -420,14 +427,21 @@ func _art(id: String, colours: Array, ground: Color, wash: float, fade := 1.0) -
 	m.set_shader_parameter("mask_b", tex[1])
 	for i in 4:
 		m.set_shader_parameter(["c_ws", "c_wm", "c_ls", "c_lm"][i], colours[i])
-	m.set_shader_parameter("c_bg", ground)
-	m.set_shader_parameter("c_clay", ground.lerp(Color("e7d3bd"), 0.75))
-	m.set_shader_parameter("c_straw", ground.lerp(Color("eccb7c"), 0.8))
+	var sky := _sky(ground)
+	m.set_shader_parameter("c_bg", sky)
+	m.set_shader_parameter("c_clay", sky.lerp(Color("e7d3bd"), CLAY_K))
+	m.set_shader_parameter("c_straw", sky.lerp(Color("eccb7c"), STRAW_K))
 	m.set_shader_parameter("c_ink", Style.INK)
+	m.set_shader_parameter("ink", card_ink)
 	m.set_shader_parameter("wash", wash)
 	m.set_shader_parameter("fade", fade)
 	r.material = m
 	return r
+
+
+## The art's sky: the card's ground taken most of the way to white.
+func _sky(ground: Color) -> Color:
+	return ground.lerp(Color.WHITE, SKY_WHITE)
 
 
 func _art_box(art: Control, w: float, ground: Color) -> Control:
@@ -435,7 +449,7 @@ func _art_box(art: Control, w: float, ground: Color) -> Control:
 	var box := PanelContainer.new()
 	box.custom_minimum_size = Vector2(w, w / ART_ASPECT)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = ground
+	sb.bg_color = _sky(ground)
 	sb.set_corner_radius_all(14)
 	box.add_theme_stylebox_override("panel", sb)
 	box.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
@@ -593,6 +607,9 @@ func _input(event: InputEvent) -> void:
 			_set_deck(deck_ids[i])
 		KEY_R:
 			_start_reindex()
+		KEY_I:
+			card_ink = 0.0 if card_ink > 0.0 else 0.9
+			_rebuild()
 
 
 func _process(delta: float) -> void:
