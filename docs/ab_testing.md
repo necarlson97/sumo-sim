@@ -1,5 +1,8 @@
 # A/B testing a training change: three phases
 
+**Being replaced** (2026-12-28) by `docs/evop.md`: concurrent forks, bake at decision, a monitor. This process
+runs until the A/Bs queued today have finished, then its code and this file go.
+
 Written 2026-12-06. Every A/B so far was one round: two 5M arms trained with the ladder's full recipe
 (rehearsals, anchor, teacher), then the gates on every stage, then a rule mixing the target metric with
 "no stage significantly worse". That one round tried to answer three questions at once, and could
