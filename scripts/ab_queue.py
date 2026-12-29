@@ -102,6 +102,7 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 SWITCHES = [
     "SUMO_STRIKE_PICK_GAP",              # (Drills.strike_pick_gap: strike's stroke by the pelvises' gap, "GAP,BAND"; trial strike_pick_gap_trial)
     "SUMO_PULL_POWER",                   # (Drills._pull_power: pull's down, snap, twist and hands-on-while-pulling pay, 1; trial pull_power)
+    "SUMO_HEADING_HIP",                  # (wrestler.HEADING_HIP: the heading's yaw from the hip line, the IK's frame, 1; trial heading_hip)
 ]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")

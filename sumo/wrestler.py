@@ -42,6 +42,12 @@ from .mathutil import clamp, clip, norm
 from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
+# Trial heading_hip (2026-12-28, docs/body_pipeline.md "The heading's yaw"): the heading's yaw from the hip line,
+# atan2(-R01, R11), the yaw of the IK's own pelvis Rz(yaw) Rx(roll) Ry(pitch), not the forward axis's atan2(R10, R00),
+# which sits off where the IK sends the limbs by about roll x tan(pitch) when the crouched pelvis rolls (a quarter of
+# drill steps over 2 deg). Off when unset.
+HEADING_HIP = os.environ.get("SUMO_HEADING_HIP", "0") == "1"
+
 N_ACTIONS = 39
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
 N_ACTIONS_PRE_HEIGHT = 35   # ... and before the hip height
@@ -658,7 +664,7 @@ class Wrestler:
     def heading(self, d: mujoco.MjData) -> tuple[np.ndarray, np.ndarray, float]:
         """(origin, R_heading, yaw): gravity-aligned frame at the waist root."""
         R = d.xmat[self.b["pelvis"]].reshape(3, 3)
-        yaw = float(np.arctan2(R[1, 0], R[0, 0]))
+        yaw = float(np.arctan2(-R[0, 1], R[1, 1]) if HEADING_HIP else np.arctan2(R[1, 0], R[0, 0]))
         return d.xpos[self.b["pelvis"]].copy(), rotz(yaw), yaw
 
     def targets_world(self, d) -> np.ndarray:

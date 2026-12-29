@@ -116,6 +116,98 @@ the 2026-12-19 policy, 120 gate-like episodes a stage, paired): drills_advanced 
 Baked in without an A/B (the user's call: no harm untrained): `HUMAN.trunk_servo`. Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
 posture tables are static and a stiffer, better damped trunk only holds them better.
 
+## The heading's yaw (2026-12-28: measured; trial heading_hip queued 2026-12-29)
+
+`Wrestler.heading` reads the yaw off the pelvis's forward axis, `atan2(R[1,0], R[0,0])`. `Wrestler.plan`'s IK puts
+the pelvis at `rotx(roll) @ roty(pitch)` under the heading with no yaw, so the limbs land in `Rz(yaw) Rx(roll) Ry(pitch)`,
+whose yaw is the hip line's, `atan2(-R[0,1], R[1,1])` (exact for any pitch and roll; the forward axis's is off by about
+roll x tan(pitch)). Found on shiko_2view's leg lift (roll to 57 deg, pitch to 27: 23 deg apart); the choreo lab's
+puppet already measures in the IK's frame.
+
+**How far apart in training** (the live drills_advanced latest of 2026-12-27, copied; every step of A, and B where it is
+a wrestler; steps with the pelvis tilted under 60 deg, which drops only falls: there neither yaw means anything;
+`runs/probe/heading_gap/`, `heading_gap.py`, `an.py`):
+
+| stage | p50 | p95 | p99 | > 2 deg | > 5 deg | > 10 deg |
+|---|---|---|---|---|---|---|
+| drills_advanced (A) | 0.8 | 5.6 | 10.6 | 23% | 6.1% | 1.2% |
+| drills_advanced (B, the dummies) | 1.4 | 7.8 | 16.1 | 36% | 9.9% | 3.4% |
+| drills_simple (A) | 1.4 | 4.9 | 11.1 | 32% | 4.8% | 1.3% |
+| goto_opponent (A) | 1.1 | 6.9 | 23.0 | 31% | 9.1% | 2.9% |
+| harder_perturbed (A) | 0.6 | 3.9 | 6.8 | 20% | 2.4% | 0.5% |
+| recover (A) | 0.9 | 5.4 | 15.8 | 29% | 6.0% | 2.0% |
+| run (A) | 0.9 | 3.8 | 10.1 | 18% | 2.9% | 1.0% |
+| stand_perturbed (A) | 1.5 | 5.0 | 7.3 | 39% | 4.9% | 0.4% |
+
+So not small in the bouts either: the pelvis rides pitched (tilt 20-45 deg on 60% of steps: a crouch) and any roll
+then turns the forward axis. By type the worst are pull_still (15% of steps over 5 deg), lift (8%), strike and push
+(7%), belt (5%), recover's catch_side (71%: a sideways fall); dodge (0%), lunge and running (0%) the least. By tilt:
+under 10 deg the gap stays under 1 deg; 20-30 deg p95 4 deg; 30-45 deg p95 6 deg, max 19. At a hand ~0.6 m out, 5 deg is
+5 cm round the pelvis.
+
+**Which yaw the limbs follow** (`heading_gap3.py`: the realized yaw, the best z turn of the pelvis's R times the IK's
+commanded `Rx(roll) Ry(pitch)` transposed: where the limbs land relative to their targets if the joints reach the IK's
+angles). Against it the hip line is far closer than the forward axis:
+
+| stage | forward axis p50 / p95, > 2 deg | hip line p50 / p95, > 2 deg |
+|---|---|---|
+| drills_advanced | 0.97 / 5.2, 23% | 0.19 / 2.8, 7.4% |
+| harder_perturbed | 1.04 / 5.4, 31% | 0.26 / 1.5, 2.4% |
+| recover | 1.37 / 7.1, 36% | 0.23 / 1.7, 4.4% |
+| run | 1.00 / 3.9, 24% | 0.17 / 1.7, 4.3% |
+
+What's left is the pelvis's tilt not being the commanded one (residual rotation p50 7-9 deg, p95 19-33 deg): the IK
+assumes the commanded pitch and roll, the body seldom holds them. No yaw can fix that part; it is a bigger, separate
+mismatch between where the policy aims and where the limbs go, worth its own look.
+
+**The callers** (54 calls; what the hip line would change in each):
+- Observation (`env.observe`, `env.py` ~1452, ~1762 and `heading_xy` ~1828; `stages/base.py command_obs` via `_yaw_of`;
+  the stages' `privileged_obs`: standing, carry): everything the policy sees of itself, the opponent, the goal and the
+  facing command turns by the gap. A trained policy has learnt the forward-axis frame, so the switch moves its inputs by
+  ~1 deg typically, 5-10 deg on the worst steps.
+- The action's decode (`Wrestler.targets_world`, `label_ghosts`, `reach_ghosts`, the reset at ~1450): targets, the
+  replay's reach and label ghosts. With the hip line they sit where the IK sends the limbs (the ghosts drawn up to 23 deg
+  round from the IK's aim in rituals, ~5 deg on 6% of drill steps).
+- Helps and labels that place limbs in the heading frame (drills: `_yank_prior`, `hand_hold_prior`, `_lift_prior`,
+  `_plan_prior`, `_hands_back`, `_clinch`, `_dodge_strafe`, `_turn_label`; carry `_place`, `_lean_build`, `_tilt_build`,
+  `_walk_label`; `recover.py` ~325; `belt_spots.py`; `bout._gaze_prior`; `gait.py` ~433, ~736): today their hand and
+  foot targets land rotated by the gap from where they meant; the teacher's labels would get more accurate.
+- Rewards and facing (`_yaw_of`: `base.py` facing command ~431, drills' opponent commands ~1407-1535, bout ~401,
+  continuation, controls; `run.py task_reward`, `locomotion.balance`, `choreo.tracking`, `standing.perturb`,
+  `recovery.reset`, `run_starts`): facing errors and body-frame speeds move by the gap; their gates' thresholds are tens
+  of degrees, so little.
+- Kimarite (`kimarite.py` ~166, ~195): which side of the loser's midline a grip or trip is; a bout's naming at the margin.
+- Tools (showcase, `ik_probe`, `turn_probe`, `lift_hybrid`): follow the switch.
+One plus: the forward axis's yaw is undefined as the pelvis pitches toward 90 deg (bowing in, falling forward), which a
+crouching sumo does far more than rolling toward 90 deg, where the hip line's is undefined.
+
+**Goldens**: with the hip line patched in (`runs/probe/heading_gap/golden_hip.py`, in-process, no file changed) all 103
+cases differ, from the first step's observation on (unpatched: all 103 ok). Expected: any tilt changes the digest.
+
+**Recommendation**: a trial (docs/trials.md), the user's call 2026-12-28: the gap matters well outside rituals (a
+quarter of drill steps over 2 deg), and the hip line is the IK's own frame, so observation, helps, labels and ghosts
+would agree with where the limbs go. That is worth having on its own merit, so the trial asks only whether the run can
+go on learning under it. The spec is `runs/ab_queue/_specs/heading_hip/` (`spec.json`, `"phase": "live"`, no
+`touches`: it acts on everything, so it runs alone; `probation.py`): after 4 chunks HARMED (roll back) if the evals
+pooled are worse than the rollback point at p < 0.01 or drills_advanced at p < 0.05, otherwise HELPED (bake), with no
+NOT HELPED. Reported beside the verdict: per eval and per drills_advanced type (the precision types belt / strike / lift
+/ pull_still pooled), the rung's chunk evals in the window against as many before, its difficulty climb over the
+window's steps against the same steps before, and the learner's explained variance, value loss, KL and std (first 5
+updates, the rest, before). Tried on pull_power's live window, the learner rows caught that switch-on: value loss 0.23
+in the first 5 updates, 0.06 before, 0.05 after. The switch is `$SUMO_HEADING_HIP` (`wrestler.HEADING_HIP`, in
+`ab_queue.SWITCHES` since 2026-12-29; queued as `runs/ab_queue/heading_hip`). Off, it leaves the goldens as they are. Rituals (the choreo stage, a branch run) can
+take the hip line outright.
+
+**The drop at switch-on** (2026-12-28, `drop.json` there): the live policy of 19:41, frozen, on the trial's 10 evals with
+the hip-line yaw off and on, the same seeds. Nothing dropped: pooled 54 gained vs 50 lost (McNemar p 0.77). Per eval
+(off -> on, gained / lost): drills_advanced 0.50 -> 0.55 (19 / 14 of 200), run 0.89 -> 0.89 (3 / 6), goto_opponent 0.89 ->
+0.86 (5 / 8), drills_simple 0.68 -> 0.64 (4 / 7), crouch_walk 0.93 -> 0.99 (2 / 0), harder_perturbed 0.82 -> 0.87 (9 / 4),
+recover 0.81 -> 0.80 (4 / 5), stand_perturbed 0.58 -> 0.62 (7 / 5), shikiri_rise and walk_perturbed unchanged. In
+drills_advanced only push moved past chance, upward (0.44 -> 0.76, 10 / 2 of 25, p 0.04: one type of 8, so a hint at
+most); strike 0.76 -> 0.64 (1 / 4) and own 0.88 -> 0.76 (2 / 5) went the other way, within chance. The policy
+carries over to the new frame unharmed, so the window starts from no dip: a harm verdict would mean training under the
+new frame went wrong, not the switch itself.
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |
