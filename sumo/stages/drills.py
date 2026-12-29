@@ -384,6 +384,13 @@ class Drills(ShikiriStart, OpponentStage):
     # (runs/probe/pull_diag/hv_*, live latest 2026-12-29, seeds 9000+, gate dials; arms alone 1 win of 16, the
     # yank as before 1 of 32)
     _pull_hiki = os.environ.get("SUMO_PULL_HIKI", "") not in ("", "0")
+    # pull's direction (`$SUMO_PULL_FACING`=1, since 2026-12-29, in trial pull_hiki; off: unset): what pays and
+    # what the yank label asks is B going forward along their own facing (their heading's forward axis), not toward
+    # me: the lean potential, the yank, the held-up share (strategies SlotTracker `facing`), the hands' pull pay
+    # (`_pulling_hands`) and the yank / stance label (`_yank_prior`, `_stance`). The user's call (2026-12-29): "get
+    # the dummy to fall forward, rather than being pushed backward"; toward me paid against a sidestep or a twist
+    # that sends them past me. Facing me it is the same direction.
+    pull_facing = os.environ.get("SUMO_PULL_FACING", "") not in ("", "0")
     hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
     hiki_down = 0.4 if _pull_hiki else 0.0          # m
     pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
@@ -1411,7 +1418,7 @@ class Drills(ShikiriStart, OpponentStage):
             self._stance(env, prior)
         if not on_beat:
             return prior
-        u = _toward(env, 0, d.xpos[B.b["pelvis"]])
+        u = -self._pull_dir(env)              # (the hands go the other way: toward me, or along their facing)
         u3 = np.array([u[0], u[1], 0.0])
         o, Rh, _ = w.heading(d)
         t0 = A_TARGETS.start
@@ -1435,7 +1442,7 @@ class Drills(ShikiriStart, OpponentStage):
         if self.stance_sink:
             prior[A_HEIGHT] = float(clip(-self.stance_sink / HEIGHT_RANGE, -1.0, 1.0))
         if self.stance_lean:
-            u = _toward(env, 0, d.xpos[env.opp.b["pelvis"]])
+            u = -self._pull_dir(env)
             p = d.site_xpos[w.site["head"]] - self.stance_lean * np.array([u[0], u[1], 0.0])
             o, Rh, _ = w.heading(d)
             off = (p - o) @ Rh - w.t_center[4] - w.target_offset[4]
@@ -1776,6 +1783,7 @@ class Drills(ShikiriStart, OpponentStage):
             self.tracker.pull_down = float(self.pull_down_w)
             self.tracker.snap_on = self.pull_snap_w > 0.0
             self.tracker.twist_on = self.pull_twist_w > 0.0
+            self.tracker.facing = bool(self.pull_facing)
             self.tracker.snap_min = float(self.pull_snap_min)
         self._snap_paid, self._twist_paid = 0, 0.0
         self._statue_ep = False
@@ -1949,12 +1957,20 @@ class Drills(ShikiriStart, OpponentStage):
             return out
         return self.apply_help(env, out, prior, 1.0, full=True, src="letgo")
 
+    def _pull_dir(self, env) -> np.ndarray:
+        """(2,) world: the way pull pulls B: their facing (`pull_facing`), else from them toward me."""
+        d, A, B = env.data, env.me, env.opp
+        if self.pull_facing:
+            return B.heading(d)[1][:2, 0].copy()
+        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
+        return u / max(float(norm(u)), 1e-6)
+
     def _pulling_hands(self, env) -> np.ndarray:
         """(2,) 0..1: each hand's hands-on share under `pull_hands_pulling`: its grip's horizontal pull on them
-        toward me (as help_row's "pull") over K x my weight, clipped; 0 for a hand not holding them."""
+        toward me (as help_row's "pull"; with `pull_facing`, along their facing) over K x my weight, clipped; 0 for a
+        hand not holding them."""
         d, A, B = env.data, env.me, env.opp
-        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
-        u = u / max(float(norm(u)), 1e-6)
+        u = self._pull_dir(env)
         full = self.pull_hands_pulling * A.body.mass * 9.81
         out = np.zeros(2)
         for i, g in enumerate(A.grips[:2]):

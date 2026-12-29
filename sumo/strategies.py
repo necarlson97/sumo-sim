@@ -534,6 +534,11 @@ class SlotTracker:
         # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
         # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
         self.free_lean = float(free_lean)
+        # pull's direction (stages.Drills `pull_facing`, `$SUMO_PULL_FACING`; False: the line between us): the lean,
+        # the yank and the held-up share measured along their own facing (their heading's forward axis), so what pays
+        # is them going forward over their toes, wherever I am, not them coming toward me (a sidestep or a twist
+        # that leaves them falling past me paid nothing before)
+        self.facing = False
         self.free_tau = 0.0               # s: the free share's low-pass (stages.Drills `pull_free_tau`; 0 off)
         self._free_lp: float | None = None
         self.move_step = 0.0              # pull: m their capture point rose toward me this step while I pulled (`_moved`)
@@ -712,7 +717,8 @@ class SlotTracker:
             phi = PULL_PHI * self._lean_toward_me(env) * self._free_share(env)
             pull = self._phi.step(env, phi)
             if self.yank > 0.0:
-                pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, u, weight))
+                uy = -self._their_fwd(env) if self.facing else u    # (my hands' force along it: them pulled the other way)
+                pull += self._yank_phi.step(env, YANK_PHI * min(self.yank, 1.0) * self._yank(env, uy, weight))
             if self.twist_on:
                 self._twist(env)
             self._moved(env)
@@ -935,7 +941,7 @@ class SlotTracker:
 
     def _yank(self, env, u: np.ndarray, weight: float) -> float:
         """0..1: pull's yank, the horizontal force my grips on them pull them toward
-        me with (along `u`, me -> them), tanh(F / (YANK_FORCE x my weight)). A grip's
+        me with (along `u`, me -> them; with `facing`, minus their facing: them pulled forward), tanh(F / (YANK_FORCE x my weight)). A grip's
         spring pulls the held body by minus its force on my hand, so this is my
         hands' force along u. Pays reaching, gripping and pulling before they move
         (the lean potential only pays once they come forward); hand contact without a
@@ -1003,8 +1009,11 @@ class SlotTracker:
         if getattr(self, "_gsets", None) is None:
             self._gsets = (set(self.me.geoms.tolist()), set(self.them.geoms.tolist()))
             self._their_w = float(sum(env.model.body_mass[b] for b in self.them.body_ids)) * 9.81
-        u = d.xpos[self.them.b["pelvis"]][:2] - d.xpos[self.me.b["pelvis"]][:2]
-        u = u / max(float(norm(u)), 1e-6)
+        if self.facing:           # (holding them up: my force on them against their facing, from any side)
+            u = -self._their_fwd(env)
+        else:
+            u = d.xpos[self.them.b["pelvis"]][:2] - d.xpos[self.me.b["pelvis"]][:2]
+            u = u / max(float(norm(u)), 1e-6)
         ids = self.them.body_ids
         held = contact_push(env, *self._gsets, u) - sum(
             float(g.force[:2] @ u) for g in self.me.grips if g.active and g.body in ids)
@@ -1032,15 +1041,21 @@ class SlotTracker:
         me (full at PULL_REACH m)."""
         return float(clip(self._lean(env) / PULL_REACH, 0.0, 1.0))
 
+    def _their_fwd(self, env) -> np.ndarray:
+        """(2,) world: their facing, the forward axis of their heading frame."""
+        return self.them.heading(env.data)[1][:2, 0].copy()
+
     def _lean(self, env, toward_me: bool = True) -> float:
         """m their capture point is past the middle of their feet, toward me (or,
-        with toward_me False, away from me)."""
+        with toward_me False, away from me); with `facing`, toward_me is along their own facing."""
         d, w = env.data, self.them
         com = d.subtree_com[w.b["pelvis"]]
         vel = d.subtree_linvel[w.b["pelvis"]]
         omega = np.sqrt(9.81 / max(com[2], 0.3))
         cp = com[:2] + vel[:2] / omega
         mid = 0.5 * (d.site_xpos[w.site["foot_l"]] + d.site_xpos[w.site["foot_r"]])[:2]
+        if self.facing and toward_me:
+            return float((cp - mid) @ self._their_fwd(env))
         to_me = d.subtree_com[self.me.b["pelvis"]][:2] - mid
         to_me /= max(norm(to_me), 1e-6)
         x = float((cp - mid) @ to_me)
