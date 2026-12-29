@@ -15,6 +15,7 @@ extends Node3D
 ## Controls: drag orbit | wheel zoom | ↑ ↓ previous / next kimarite | N new pair
 ## Stills: `-- --kimarite=ID --shot=/abs/out.png` saves one frame and quits;
 ## `-- --sheet=/abs/dir [--only=ID,ID]` saves ID.png for every kimarite.
+## `-- --masks[=/abs/dir] [--only=ID,ID]` bakes the kimarite deck's card art (deck_masks.gd).
 
 const Style = preload("res://style.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -22,6 +23,7 @@ const DohyoShape = preload("res://dohyo_shape.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const KPoses = preload("res://kimarite_poses.gd")
 const CameraCollide = preload("res://camera_collide.gd")
+const DeckMasks = preload("res://deck_masks.gd")
 
 const BLEND := 0.55          # s to move between poses
 const LIST_W := 330.0
@@ -65,6 +67,9 @@ var ui: CanvasLayer
 var sheet_side := false      # sheet: the second shot of this pose, from the side
 var sheet_dir := ""
 var sheet_queue: Array = []
+var masks_dir = null         # --masks[=DIR]: bake the kimarite deck's card art (deck_masks.gd)
+var mask_size := Vector2i.ZERO
+var ground: Node3D
 var rng := RandomNumberGenerator.new()
 
 
@@ -75,7 +80,7 @@ func _ready() -> void:
 	categories = kim["categories"]
 	bodies = _read_json("../data/museum_bodies.json")["wrestlers"]
 	_build_environment()
-	var ground := DohyoScene.instantiate()
+	ground = DohyoScene.instantiate()
 	add_child(ground)
 	ground.setup(DohyoShape.value("ring_radius"))
 	_build_labels()
@@ -93,6 +98,11 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--sheet="):
 			sheet_dir = arg.substr(8)
+		elif arg == "--masks" or arg.begins_with("--masks="):
+			masks_dir = arg.substr(8) if arg.length() > 8 else ""
+		elif arg.begins_with("--mask-size="):
+			var wh := arg.substr(12).split("x")
+			mask_size = Vector2i(int(wh[0]), int(wh[1]))
 		elif arg.begins_with("--only="):
 			sheet_queue = Array(arg.substr(7).split(","))
 		elif arg.begins_with("--seed="):
@@ -101,13 +111,21 @@ func _ready() -> void:
 	ids.sort()
 	if want_pair != "":
 		pair = Array(want_pair.split(","))
-	elif not shot.is_empty() or sheet_dir != "":
+	elif not shot.is_empty() or sheet_dir != "" or masks_dir != null:
 		pair = ["iron_furnace", "drifting_cloud"]
 	else:
 		pair = [ids[rng.randi() % ids.size()], ids[rng.randi() % ids.size()]]
 		while pair[1] == pair[0]:
 			pair[1] = ids[rng.randi() % ids.size()]
+	if masks_dir != null:
+		Style.ink_on = false       # plain meshes: the bake paints them flat
 	_build_pair()
+	if masks_dir != null:
+		ui.visible = false
+		var baker := DeckMasks.new()
+		add_child(baker)
+		baker.bake(self, masks_dir, sheet_queue, mask_size if mask_size != Vector2i.ZERO else DeckMasks.SIZE)
+		return
 	if sheet_dir != "" and sheet_queue.is_empty():
 		for k in catalogue:
 			sheet_queue.append(k["id"])
@@ -169,20 +187,9 @@ func select(i: int, snap := false) -> void:
 	_auto_turn = true
 	current = i
 	var k: Dictionary = catalogue[i]
-	var p: Dictionary = KPoses.pose(k["id"])
 	var from_w = W.snapshot()
 	var from_l = L.snapshot()
-	var shift: Vector2 = p.get("shift", Vector2.ZERO)
-	var ws: Dictionary = p["W"].duplicate()
-	var ls: Dictionary = p["L"].duplicate()
-	ws["at"] = ws.get("at", Vector2.ZERO) + shift
-	ls["at"] = ls.get("at", Vector2.ZERO) + shift
-	W.place(ws)
-	L.place(ls)
-	var order: Array = [L, W] if p.get("first", "L") == "L" else [W, L]
-	order[0].reach(order[1])
-	order[1].reach(order[0])
-	_to = {"W": W.snapshot(), "L": L.snapshot()}
+	var p := _place_pose(k["id"])
 	if snap or same:
 		_k = 1.0
 	else:
@@ -218,6 +225,24 @@ func select(i: int, snap := false) -> void:
 	info_badge.visible = bool(k.get("detected", false))
 	for j in buttons.size():
 		_style_button(buttons[j], j == i)
+
+
+## Put the pair in pose `id` at once (kimarite_poses.gd; any id it has, the deck's rulings
+## too); `_to` holds where they ended. Returns the pose.
+func _place_pose(id: String) -> Dictionary:
+	var p: Dictionary = KPoses.pose(id)
+	var shift: Vector2 = p.get("shift", Vector2.ZERO)
+	var ws: Dictionary = p["W"].duplicate()
+	var ls: Dictionary = p["L"].duplicate()
+	ws["at"] = ws.get("at", Vector2.ZERO) + shift
+	ls["at"] = ls.get("at", Vector2.ZERO) + shift
+	W.place(ws)
+	L.place(ls)
+	var order: Array = [L, W] if p.get("first", "L") == "L" else [W, L]
+	order[0].reach(order[1])
+	order[1].reach(order[0])
+	_to = {"W": W.snapshot(), "L": L.snapshot()}
+	return p
 
 
 func _process(delta: float) -> void:

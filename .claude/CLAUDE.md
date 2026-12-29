@@ -433,6 +433,23 @@ The kimarite museum is a second scene in the same project: append
 `-- --kimarite=yorikiri --shot=F:\abs\out.png` for one still, or
 `-- --sheet=F:\abs\dir [--only=a,b]` for a front + side still of each pose.
 
+The **kimarite deck**, `res://kimarite_deck.tscn` (`kimarite_deck.gd`; F3 "Kimarite deck"): every bout ending
+(kimarite.json's 87 plus the rulings hikiwake, dotai, hansoku) as a card, coloured by its category once a replay ended
+that way. It opens on the 8 categories (click one, Esc back); Tab / the dropdown picks the deck: all replays, canon
+(both sides roster wrestlers), honbasho, or one wrestler's (the endings they won by, "lost to ×n" beside). A seen card's
+art takes its first replay's colours (as `Style.recolor`: roster skin, size skin, a drill dummy's greys) and a click
+opens that replay with the ending chart (via the F3 switcher, so ← Back returns); unseen cards are grey and washed
+(random Memphis skins, or random roster wrestlers on the canon decks, seeded per card); kimarite the rules can't name
+(`detected` false) are faint. Counts are `runs/kimarite_deck/index.json` from `scripts\kimarite_deck.py [--show DECK]`
+(`sumo/kimarite_deck.py`: replays' head lines only, a per-file mtime / size cache, so a rerun opens only new ones; plus
+`data/honbasho/basho_*.json` bouts), which the scene runs itself when the index is missing or a day old (R, `--reindex`);
+an ending is what the replay was named when it was recorded (older replays keep older rules' names). The art is
+`assets/kimarite_deck/<id>_0|1.png`, the museum's poses (fixed pair) as coverage masks per class (winner / loser skin
+and mawashi, clay, straw), baked by `-- --masks [--only=a,b]` on the museum (`deck_masks.gd`, through `KPoses.pose`, so Pairs edits are in
+them; `masks.json` keeps each pose's fingerprint, the deck's status line says how many cards' art is out of date, and
+`--masks --stale` re-bakes just those) and laid in colours with ink lines by `deck_card.gdshader`. `-- [--deck=all|canon|honbasho|ID] [--category=ID]
+[--shot=F:\abs\out.png]`.
+
 The hit lab, `res://hit_lab.tscn`, is one wrestler seen face on taking a
 scripted run of blows (`hit_lab.gd` SCRIPT, BODY_SCRIPT), for checking hit effects
 (`hit_fx.gd`, `nosebleed.gd`, `bruises.gd`): `-- --shot=F:\abs\out.png --at=9 [--cam=face|front|three_quarter] [--wrestler=ID]`;

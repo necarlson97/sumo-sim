@@ -630,6 +630,26 @@ static func _pose2(id: String) -> Dictionary:
 				"W": m([at(-1.05, -0.15, 20.0), ready(0.80), arms({"upper_arm": Vector3(40, 15, 0), "forearm": Vector3(50, 0, 0)})]),
 				"L": m([opp(0.35, 0.05), feet(0.60, Vector2(0.30, 0.28), Vector2(-0.35, -0.26)), bow(40), {"lean": 35.0},
 					hand_clay("l", 0.75, 0.25), arms({"upper_arm_r": Vector3(60, 30, 0)})])}
+		# ---------------------------------------------- rulings (no kimarite: the kimarite deck's own cards)
+		# a draw on time: both still up, squared off and spent, hands on their knees
+		"hikiwake":
+			return {"view": 0.0,
+				"W": m([at(-0.70), ready(0.78, 0.30), {"lean": 12.0},
+					arms({"upper_arm": Vector3(55, 12, 0), "forearm": Vector3(15, 0, 0)})]),
+				"L": m([opp(0.70), ready(0.78, 0.30), {"lean": 12.0},
+					arms({"upper_arm": Vector3(55, 12, 0), "forearm": Vector3(15, 0, 0)})])}
+		# both lost in the same step: going down together at the edge, the winner (east) forward, the loser back
+		"dotai":
+			return {"shift": Vector2(EDGE - 0.35, 0),
+				"W": m([at(-0.30), fall_fwd(55, 45, 0.70), grab("l", "chest", -30, 0.2), grab("r", "chest", 30, 0.2)]),
+				"L": m([opp(0.45), fall_back(50, 40), {"lift": 0.05}])}
+		# the foul: the loser (the fouler) lands a closed fist on the winner's face, who reels back
+		"hansoku":
+			return {"first": "W",
+				"W": m([at(-0.55), give(22, 0.84), twist(-15),
+					arms({"upper_arm": Vector3(50, 40, 0), "forearm": Vector3(70, 0, 0)})]),
+				"L": m([opp(0.30), drive(25, 0.80), grab("r", "head", 0, 0.0, 0.0),
+					arms({"upper_arm_l": Vector3(40, 15, 0), "forearm_l": Vector3(90, 0, 0)})])}
 	return {}
 
 
