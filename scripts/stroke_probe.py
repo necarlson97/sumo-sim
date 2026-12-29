@@ -10,7 +10,8 @@ but any model and switches.
 
 Per episode (paired across models by body, type and seed): ok (the drill's success), strokes, landed, close (strokes
 whose wind-up started with the pelvises under --close m apart), close_landed, close_swing (of those, picked as the
-swing), close_swing_landed, rows (every stroke's [gap, stroke, landed, t, why: landed or _miss's reason]), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
+swing), close_swing_landed, contact_steps / close_steps (steps from first contact, and
+those with the pelvises under --close: the time spent close in), gap_mean, rows (every stroke's [gap, stroke, landed, t, why: landed or _miss's reason]), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
 read with the gap rule off, so it says what the policy did whatever the switch."""
 import argparse
 import json
@@ -63,8 +64,8 @@ def _body(a):
     st.force_helped = helped
     for k, v in sets.items():        # --set: stage attributes, numbers as numbers
         old = getattr(st, k)
-        setattr(st, k, tuple(float(x) for x in v.split("+")) if isinstance(old, tuple) else type(old)(float(v))
-                if isinstance(old, (int, float)) and not isinstance(old, bool) else v)
+        setattr(st, k, None if v == "none" else tuple(float(x) for x in v.split("+")) if isinstance(old, tuple) or "+" in v
+                else type(old)(float(v)) if isinstance(old, (int, float)) and not isinstance(old, bool) else v)
     if not helped:   # (unhelped, the pick only labels: off, it reads the stroke nearest the policy's own; helped: the
         st.strike_pick_gap = None   # pick is the help's stroke, as training plays it)
     tags = roster.load_tags()
@@ -79,8 +80,12 @@ def _body(a):
         if hasattr(st, "_helped"):
             st._helped = helped
         strokes = {}                       # (hand, stroke id) -> [t0, gap, kind]
+        gaps = []                          # the pelvises' gap each step from first contact (strike_range's measure)
         while True:
             obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
+            if st.tracker.t_contact > 0.0:
+                d = env.data
+                gaps.append(float(np.linalg.norm((d.xpos[env.me.b["pelvis"]] - d.xpos[env.opp.b["pelvis"]])[:2])))
             if st._stroke_id is not None:
                 d, w, B = env.data, env.me, env.opp
                 gap = float(np.linalg.norm((d.xpos[w.b["pelvis"]] - d.xpos[B.b["pelvis"]])[:2]))
@@ -118,6 +123,8 @@ def _body(a):
                     "close_swing": sum(x[1] == "swing" for x in near),
                     "close_swing_landed": sum(x[1] == "swing" and x[2] for x in near),
                     "rows": [[round(g, 3), k, bool(l), round(t, 2), why] for g, k, l, t, why in rows],
+                    "contact_steps": len(gaps), "close_steps": sum(x < close for x in gaps),
+                    "gap_mean": round(float(np.mean(gaps)), 3) if gaps else None,
                     "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss")))})
     return out
 
@@ -149,6 +156,7 @@ def main():
     tot = lambda k: sum(e[k] for e in eps)
     summary = {"ok": round(tot("ok") / max(len(eps), 1), 4), "strokes": tot("strokes"), "landed": tot("landed"),
                "close": tot("close"), "close_landed": tot("close_landed"), "close_swing": tot("close_swing"),
+               "close_time": round(tot("close_steps") / max(tot("contact_steps"), 1), 4),
                "close_swing_landed": tot("close_swing_landed"),
                "land_rate": round(tot("landed") / max(tot("strokes"), 1), 4),
                "close_rate": round(tot("close_landed") / max(tot("close"), 1), 4),
