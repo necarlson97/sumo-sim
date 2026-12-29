@@ -951,7 +951,7 @@ Poses named `scene_<body id>` belong to a posed scene's body (`data/scene_bodies
 library lists those bodies after the roster (not in its roster grid) and opens such a pose on its own body.
 The first is the stare-down, `res://stare_down.tscn` (`stare_down.gd`: a 1.81 m 287 kg wrestler crouched
 over his knees glaring at a 1.86 m 127 kg one with his fists down, after the famous shikiri photo), which
-only places `scene_stare_heavy` / `scene_stare_lean` at its `SPOTS` (R re-reads poses.gd after a Save;
+only places `scene_stare_heavy` / `scene_stare_lean` at its `SPOTS` or where the Pairs tab moved them (R re-reads poses.gd and the spots after a Save;
 `-- --side` a profile; `--shot= --yaw= --pitch= --dist= --look= --focal=MM` (full-frame equivalent; or
 `--fov=`); middle drag moves the anchor, Ctrl+wheel the lens, Shift+wheel a dolly zoom, P copies the camera's flags; L cycles how the two look at each
 other (`--look-at=eyes|head|none`): eyes only (face.gd `look_target` on the other's head), head and eyes (the default: each head also turned
@@ -961,6 +961,19 @@ Poses can lift and bring forward the collarbone (`"clavicle"` / `_l` / `_r`: Vec
 degrees, `sumo/girdle.py`'s joints and range; the upper arm's angles are then in its frame, as in the
 physics): `Poses.add_clavicles` puts the pivot into portrait.gd's and posed_wrestler.gd's bodies, and the
 pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls.
+The library's **Pairs** tab (`pair_editor.gd`; `-- --mode=pairs [--kimarite=ID | --scene=stare_down]
+[--pair=W,L] [--refs] [--overlay[=ALPHA]] [--ref=N]`) edits two-wrestler poses together on the dohyo: the kimarite
+museum's finishes and the stare-down. Drag a hand, foot, elbow, knee or the pelvis (Shift: its height). A kimarite's
+edits go to `data/pair_pose_edits.json` (`pair_poses.gd`), laid key by key over `kimarite_poses.gd`'s pose
+(`KPoses.pose`; `code_pose` is the code alone; a null deletes), so the museum, the deck's masks and `--audit` follow;
+a hand or foot let go within 10 cm of a body becomes a reach onto that geom (geom, angle, height, out: it holds on
+any pair of bodies), near the clay a spot on it, else the limb goes free with its joint angles (Shift on release
+always frees). The stare-down's spots go to the same file (stare_down.gd `SPOTS` the defaults, `spec()` shared), its
+joints to poses.gd's `scene_*` poses. Revert drops an entry's edits; Copy gives the merged pose to fold into code.
+**Reference photos**: `references/kimarite/<id>/` or `references/scenes/<scene>/` (gitignored: study copies, never
+committed or shipped) show in a panel (R, [ ] step); O lays one over the view, cropped to its shape, at the slider's
+opacity, and "Save view" keeps the camera beside it (`<photo>.view.json`), restored whenever it is overlaid.
+`--pair-selftest --pair-edits=F:\abs\scratch.json` drives the real drag handlers unattended and prints what each stored.
 
 The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
 seeded archipelago with each stable's dot and the subway, seen tilted: land

@@ -39,12 +39,16 @@ extends Control
 ## announcer_editor.gd, which has its own flags (--pose, --view, --only) and keys.
 ## The Spectators button (`--mode=spectators` / `--mode=spectators_sheet`) is the
 ## same editor on the spectators' poses (spectator_poses.gd, on spectator.gd).
+## The Pairs button (`--mode=pairs [--kimarite=ID | --scene=stare_down] [--refs] [--overlay]`) is
+## pair_editor.gd: two-wrestler poses edited together (the kimarite museum's finishes, saved to
+## data/pair_pose_edits.json; the stare-down's two), with reference photos; its own flags and keys.
 
 const Style = preload("res://style.gd")
 const Portrait = preload("res://portrait.gd")
 const Poses = preload("res://poses.gd")
 const Roster = preload("res://roster_data.gd")
 const AnnouncerEditor = preload("res://announcer_editor.gd")
+const PairEditor = preload("res://pair_editor.gd")
 
 const PARTS := ["pelvis_shift", "pelvis", "abdomen", "chest", "head", "clavicle_l", "clavicle_r", "upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r",
 	"thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]
@@ -89,6 +93,7 @@ var _shot_wait := 1.2
 var _row: Control             # the wrestlers' tabs
 var announcer: Control        # the announcer tab (announcer_editor.gd)
 var spectators: Control       # the spectators tab (the same editor on spectator_poses.gd)
+var pairs: Control            # the pairs tab (pair_editor.gd)
 
 
 func _ready() -> void:
@@ -147,6 +152,14 @@ func _ready() -> void:
 	spectators.back.connect(func() -> void:
 		mode = "pose"
 		_show())
+	pairs = PairEditor.new()
+	pairs.theme = theme
+	pairs.visible = false
+	pairs.poses_save = _save
+	add_child(pairs)
+	pairs.back.connect(func() -> void:
+		mode = "pose"
+		_show())
 	_fill_pose_list()
 	_show()
 
@@ -196,6 +209,13 @@ func _clear_stage() -> void:
 
 func _show() -> void:
 	_clear_stage()
+	if mode == "pairs":
+		_row.visible = false
+		announcer.visible = false
+		spectators.visible = false
+		pairs.open(shot)
+		return
+	pairs.visible = false
 	if mode.begins_with("announcer"):
 		_row.visible = false
 		spectators.visible = false
@@ -992,7 +1012,7 @@ func _build_ui() -> void:
 	lv.add_child(Style.label("Pose library", 22))
 	var views := HBoxContainer.new()
 	lv.add_child(views)
-	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"], ["announcer", "Announcer"], ["spectators", "Spectators"]]:
+	for v in [["pose", "Pose"], ["poses", "All poses"], ["roster", "Roster"], ["announcer", "Announcer"], ["spectators", "Spectators"], ["pairs", "Pairs"]]:
 		var b := Button.new()
 		b.text = v[1]
 		var m: String = v[0]
@@ -1232,7 +1252,7 @@ func _process(delta: float) -> void:
 			_show()
 		elif _reframe_in <= 0.0:
 			_reframe_in = 0.1
-	if shot != "" and not announcer.visible and not spectators.visible:   # the announcer tab saves its own stills
+	if shot != "" and not announcer.visible and not spectators.visible and not pairs.visible:   # the announcer tab saves its own stills
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:
 			get_viewport().get_texture().get_image().save_png(shot)
@@ -1240,7 +1260,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo) or announcer.visible or spectators.visible:
+	if not (event is InputEventKey and event.pressed and not event.echo) or announcer.visible or spectators.visible or pairs.visible:
 		return
 	var names := Poses.names()
 	match event.keycode:

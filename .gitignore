@@ -46,3 +46,6 @@ MUJOCO_LOG.TXT
 # A/B arms (ab_queue.py: <run>_<name>_<arm letter>): the winner is promoted into the live run, so the
 # arms' own weights stay on disk only
 runs/*_[a-z]/
+
+# reference photos for the pose library's Pairs tab (pair_editor.gd): study copies, never committed
+references/

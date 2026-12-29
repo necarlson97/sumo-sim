@@ -15,7 +15,8 @@ extends Node3D
 ## camera turns round), wheel dollies in / out, Ctrl+wheel zooms the lens, Shift+wheel zooms
 ## the lens and dollies to keep the anchor's framing (a dolly zoom: only the perspective
 ## changes), Home resets the camera, H hides the readout, P prints its flags (and copies them).
-## R reloads the poses from poses.gd (after a Save in the library).
+## R reloads the poses from poses.gd and the spots from data/pair_pose_edits.json (after edits in the
+## library; its Pairs tab, `--mode=pairs --scene=stare_down`, poses the two together).
 ## L cycles how the two look at each other (`--look-at=eyes|head|none`): eyes only (the
 ## pupils on the other's head, face.gd look_target), head and eyes (each head also turned
 ## on its neck toward the other's, posed_wrestler.gd look_toward, over the posed angle;
@@ -28,8 +29,11 @@ const DohyoScene = preload("res://dohyo.tscn")
 const DohyoShape = preload("res://dohyo_shape.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const Poses = preload("res://poses.gd")
+const PairPoses = preload("res://pair_poses.gd")
 
-## body id -> [spot on the clay (x, z), yaw°]; the pose is poses.gd's "scene_<id>".
+## body id -> [spot on the clay (x, z), yaw°]; the pose is poses.gd's "scene_<id>". These are the
+## defaults: the pose library's Pairs tab (pair_editor.gd) moves the two in data/pair_pose_edits.json
+## (pair_poses.gd scene_spot).
 ## The lean one's fists come down ~35 cm short of centre, a real shikiri spacing.
 const SPOTS := {
 	"stare_heavy": [Vector2(0.62, 0.0), 180.0],
@@ -129,15 +133,21 @@ func _ready() -> void:
 ## Each figure in its poses.gd pose, standing at its spot.
 func _pose_all() -> void:
 	for id in figures:
-		var pose: Dictionary = Poses.table().get(Poses.SCENE + id, {})
-		var shift: Vector3 = pose.get("pelvis_shift", Vector3.ZERO)
-		var j := {}
-		for part in pose:
-			if part != "pelvis_shift":
-				j[part] = pose[part]
-		var stand: float = bodies[id]["p"][0][1]     # the pelvis's standing height (the export's frame)
-		figures[id].place({"at": SPOTS[id][0], "yaw": SPOTS[id][1], "y": stand + shift.y, "shift": shift, "j": j})
+		figures[id].place(spec(id, Poses.table().get(Poses.SCENE + id, {}), bodies[id]))
 	_look_at_each_other()
+
+
+## Body `id`'s posed_wrestler.gd spec: its poses.gd pose `pose` (joints, pelvis_shift) at its
+## spot (SPOTS, or where the pose library's Pairs tab moved it). The pair editor poses with this too.
+static func spec(id: String, pose: Dictionary, body: Dictionary) -> Dictionary:
+	var shift: Vector3 = pose.get("pelvis_shift", Vector3.ZERO)
+	var j := {}
+	for part in pose:
+		if part != "pelvis_shift":
+			j[part] = pose[part]
+	var stand: float = body["p"][0][1]     # the pelvis's standing height (the export's frame)
+	var spot: Array = PairPoses.scene_spot("stare_down", id, SPOTS[id])
+	return {"at": spot[0], "yaw": spot[1], "y": stand + shift.y, "shift": shift, "j": j}
 
 
 ## Each face's eyes on the other's head (Look.EYES, HEAD), and each head turned toward
@@ -168,6 +178,7 @@ func _reload() -> void:
 		push_warning("stare_down: couldn't read poses.gd's POSES: " + e.get_error_text())
 		return
 	var table = e.execute()
+	PairPoses.reload()          # where the two stand (the Pairs tab)
 	if table is Dictionary:
 		Poses.live = table
 		print("stare_down: reloaded %d poses" % table.size())

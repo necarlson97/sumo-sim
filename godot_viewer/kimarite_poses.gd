@@ -17,6 +17,7 @@ extends RefCounted
 ## The ring's edge is at x = 2.275: "out" finishes are shifted toward it.
 
 const EDGE := 1.85          # shift that puts the pair's loser at the straw
+const PairPoses = preload("res://pair_poses.gd")
 
 
 static func merge(a: Dictionary, b: Dictionary) -> Dictionary:
@@ -157,7 +158,14 @@ static func arms(d: Dictionary) -> Dictionary:
 
 # ---------------------------------------------------------------------- poses
 
+## Kimarite `id`'s pose, with the pose library's pair edits (pair_poses.gd,
+## data/pair_pose_edits.json) laid over what this file builds.
 static func pose(id: String) -> Dictionary:
+	return PairPoses.kimarite(id, code_pose(id))
+
+
+## The pose as this file builds it, before any pair edits.
+static func code_pose(id: String) -> Dictionary:
 	var p := _pose(id)
 	if p.is_empty():
 		p = {"W": m([at(-0.45), ready()]), "L": m([opp(0.45), ready()])}

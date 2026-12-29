@@ -68,6 +68,8 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 - stat-card portrait poses (`poses.gd`, pose library `--mode=roster`): hands placed by IK on roster bodies, so a
   longer arm or lower shoulder moves them; re-save poses that now reach through the belly
 - kimarite museum `--sheet` (`kimarite_poses.gd`)
+  and the pose library's Pairs tab edits on top (`data/pair_pose_edits.json`): reaches hold onto the new bodies, but
+  free limbs' joint angles and moved spots were set by eye on the old ones; check those entries (• in its list)
 - kesho-mawashi and its fringe (`kesho_mawashi.gd`, sized from the body), makuuchi dohyo-iri `--shot`
 - body hair patches (`body_hair.gd`, on back and upper-arm geoms), wraps (`wraps.gd`), skin jiggle zones (`skin.gd`)
 - picture banzuke, versus `--mode=stand`, interview (posed waist-up)
