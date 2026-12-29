@@ -83,7 +83,9 @@ var _drag := {}
 var _hover := ""
 var _handles := {}            # "W:hand_l" -> [MeshInstance3D, StandardMaterial3D]
 var _undo: Array = []
-var _save_in := -1.0          # s until a spin box's edit is written
+var _save_in := -1.0          # s until a spin box's edit is written (and the pair posed with clear() again)
+var _fast := false            # pose without clear() (a drag / spin edit under way): see _repose
+var _pending = null           # the latest pointer position of a drag, applied once a frame
 var _undo_at := -10.0         # when the last undo step was pushed (spin edits coalesce)
 var _clock := 0.0
 
@@ -198,6 +200,13 @@ func _selftest() -> void:
 	poses_save = Callable()       # a scene's joints stay in memory: poses.gd untouched
 	for i in 6:
 		await get_tree().process_frame
+	for clear in [true, false]:
+		_fast = not clear
+		var t0 := Time.get_ticks_usec()
+		for i in 10:
+			_repose()
+		print("selftest repose %s clear: %.1f ms" % ["with" if clear else "without", (Time.get_ticks_usec() - t0) / 10000.0])
+	_fast = false
 	var steps := [["W", "hand_l", Vector3(0, 0.03, 0.02), false], ["L", "hand_r", Vector3(-0.1, 0.45, 0.3), false],
 		["W", "pelvis", Vector3(0.1, 0, 0), false], ["W", "elbow_r", Vector3(0, 0.3, 0), false], ["L", "elbow_l", Vector3(0, 0.3, 0), false],
 		["W", "foot_r", Vector3(-0.1, 0.0, 0.05), false]]
@@ -207,12 +216,17 @@ func _selftest() -> void:
 		var a := _cam.unproject_position(from)
 		var b := _cam.unproject_position(from + st[2])
 		_drag_start(key, a, st[3])
+		var tm := Time.get_ticks_usec()
 		_drag_to(a.lerp(b, 0.5))
+		var move_ms := (Time.get_ticks_usec() - tm) / 1000.0
 		await get_tree().process_frame
 		_drag_to(b)
 		await get_tree().process_frame
 		var mid_at: Vector3 = (_handles[key][0] as Node3D).global_position
+		tm = Time.get_ticks_usec()
 		_drag_end(false)
+		var end_ms := (Time.get_ticks_usec() - tm) / 1000.0
+		print("selftest %s: a move %.1f ms, letting go %.1f ms" % [key, move_ms, end_ms])
 		await get_tree().process_frame
 		var at: Vector3 = (_handles[key][0] as Node3D).global_position
 		if str(st[1]).begins_with("elbow"):
@@ -346,9 +360,15 @@ func _spec(p: Dictionary, s: String) -> Dictionary:
 
 
 ## Place both and reach, as kimarite_museum.gd's _place_pose does.
+## posed_wrestler.gd clear() (arms swung out of the bodies they cut into) costs 0.2-1 s a pose
+## (a free arm searches a 21 x 21 grid of turns), against well under 1 ms for the rest: so while a
+## drag or a spin box edit is under way the pair is posed without it (`_fast`), and once more with
+## it on letting go / 0.4 s after the last edit. The museum always poses with it.
 func _repose() -> void:
 	if figs.is_empty():
 		return
+	for s in SIDES:
+		figs[s].set("clear_arms", not _fast and not _is_scene())
 	var p := _pose()
 	figs["W"].place(_spec(p, "W"))
 	figs["L"].place(_spec(p, "L"))
@@ -459,7 +479,7 @@ func _on_input(ev: InputEvent) -> void:
 			_set_hover(_pick(px))
 	elif ev is InputEventMouseMotion:
 		if not _drag.is_empty():
-			_drag_to(px)
+			_pending = px             # many motion events a frame: pose once, in _process
 		else:
 			_set_hover(_pick(px))
 
@@ -500,6 +520,7 @@ func _drag_start(key: String, px: Vector2, shift: bool) -> void:
 	var s := key.get_slice(":", 0)
 	var kind := key.get_slice(":", 1)
 	_select(s)
+	_fast = true
 	var at: Vector3 = (_handles[key][0] as Node3D).global_position
 	var normal: Vector3 = _cam.global_basis.z
 	var vertical := false
@@ -551,6 +572,10 @@ func _drag_to(px: Vector2) -> void:
 
 
 func _drag_end(shift: bool) -> void:
+	if _pending != null:
+		_drag_to(_pending)
+		_pending = null
+	_fast = false
 	var s: String = _drag["side"]
 	var kind: String = _drag["kind"]
 	if not _drag.has("last"):           # a click without a move: just select
@@ -875,6 +900,7 @@ func _on_spec_spin(field: String) -> void:
 			_:
 				se[field] = v
 	_save_in = 0.4
+	_fast = true
 	_repose()
 
 
@@ -905,6 +931,7 @@ func _on_pose_spin(field: String) -> void:
 	else:
 		e["shift"] = Vector2(_pose_spins["shift_x"].value, _pose_spins["shift_z"].value)
 	_save_in = 0.4
+	_fast = true
 	_repose()
 
 
@@ -925,6 +952,7 @@ func _on_j_spin(part: String) -> void:
 			se["j"] = {}
 		se["j"][part] = v
 	_save_in = 0.4
+	_fast = true
 	_repose()
 
 
@@ -1379,9 +1407,14 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	_clock += delta
+	if _pending != null and not _drag.is_empty():
+		_drag_to(_pending)
+		_pending = null
 	if _save_in > 0.0:
 		_save_in -= delta
 		if _save_in <= 0.0:
+			_fast = false
+			_repose()
 			if _is_scene():
 				PairPoses.save()
 				_save_poses()

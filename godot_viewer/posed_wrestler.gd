@@ -50,6 +50,7 @@ var hair                  # body_hair.gd, in the roster's style
 var wraps                 # wraps.gd: the canon ledger's areas now, or `wrap_areas`
 var wrap_areas = null     # set before build(): these wrap areas instead (interview.gd: a bout's)
 var spec := {}
+var clear_arms := false   # reach() then swings each arm out of its own body (and the opponent's): clear()
 var _t := 0.0
 var _t0 := 0.0               # this wrestler's offset into the breathing / blinking loop
 var _clocked := false         # set_time() drives _t (shows), not _process
@@ -179,6 +180,243 @@ func reach(other) -> void:
 			if r[eff][0] == "clay":
 				foot.global_basis = flat
 			# else keep the shin's orientation (a hooking foot)
+	if clear_arms:
+		clear(other)
+
+
+# ---------------------------------------------------------------------- arm clearance
+
+## Arms set by joint angles or IK for one body sink into another (a deeper belly, lower
+## shoulders: docs/body_change_checklist.md). clear() turns each arm about its shoulder to the
+## nearest angle where it stops cutting into its own trunk and thighs, and less into the
+## opponent's: an arm reaching a target swings its elbow round the shoulder-to-hand line (the
+## hand stays put), a free arm swings out or in about the body's forward axis and forward or
+## back about its left. Each degree
+## turned costs CLEAR_TURN, so an arm already clear stays as posed.
+const CLEAR_OWN := 0.015       # m an arm may press into its own body (the resting arm does, body_density.rest_arm)
+const CLEAR_OPP := 0.03        # m into the opponent's (a hold presses in)
+const CLEAR_OPP_W := 1.0       # the opponent's cuts count as much as one's own (at half, arms traded a belly for a head)
+const CLEAR_TURN := 0.0004     # cost per degree turned: 10 degrees for 4 mm of cut
+const CLEAR_REACH := 90.0      # degrees the elbow may swing round a reaching arm's line
+const CLEAR_FREE := 60.0       # degrees a free arm may turn
+const CLEAR_STEP := 3.0
+const OWN_HITS := {
+	"upper_arm": ["abdomen", "mawashi", "thigh_l", "thigh_r"],
+	"forearm": ["abdomen", "mawashi", "chest", "head", "thigh_l", "thigh_r"],
+	"hand": ["abdomen", "mawashi", "chest", "head", "thigh_l", "thigh_r"],
+}
+const OPP_HITS := ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r",
+	"upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r"]
+
+
+## Fast: what an arm can cut into that stays still while it turns (its own trunk and thighs, the
+## opponent) is read once a call, and each turn tried moves the arm's shapes by the turn about the
+## shoulder in plain maths, not by posing the nodes and reading their transforms back, and a pair
+## of shapes whose bounding spheres (`_bounded`) are further apart than the allowance is skipped
+## before `depth()`, which was most of the cost; the grid of turns and the costs are as before (the
+## museum audit came out the same to 0.6 mm: 2026-12-28, 97.5 s -> 23.7 s for all poses; a pair in
+## the Pairs tab ~45-140 ms, was 170 ms-1 s).
+func clear(other) -> void:
+	var r: Dictionary = spec.get("reach", {})
+	var own_still := {}            # kind -> shape: the trunk and thighs the arms are tested against
+	for kinds in OWN_HITS.values():
+		for kind in kinds:
+			if not own_still.has(kind):
+				own_still[kind] = _bounded(shape(kind))
+	var opp_still: Array = []
+	if other != null:
+		for kind in OPP_HITS:
+			var b: Dictionary = other.shape(kind)
+			if not b.is_empty():
+				opp_still.append(_bounded(b))
+	for s: String in ["l", "r"]:
+		var hand: String = "hand_" + s
+		var upper: Node3D = parts.get("upper_arm_" + s)
+		if upper == null:
+			continue
+		var pivot := upper.global_position
+		var axis: Vector3
+		var limit := CLEAR_FREE
+		var spare := []                 # geoms the hand is meant to be on
+		if r.has(hand):
+			axis = (target(r[hand], other) - pivot).normalized()
+			limit = CLEAR_REACH
+			var t: Array = r[hand]
+			if t[0] in ["self", "opp"]:
+				spare.append([t[0], str(t[1])])
+		else:
+			axis = (pelvis.global_basis * Vector3(1, 0, 0)).normalized()
+		if axis.length() < 0.5:
+			continue
+		var base := upper.global_basis
+		# a reaching arm turns about its line only; a free one also forward / back (about the body's left)
+		var side_axis := (pelvis.global_basis * Vector3(0, 0, -1)).normalized()
+		var tilt_limit := 0.0 if r.has(hand) else CLEAR_FREE
+		# the arm's shapes as posed (they turn rigidly with the upper arm about the shoulder), and the
+		# other arm's (still while this one turns; already cleared, for the second arm)
+		var arm0 := {}
+		for part in OWN_HITS:
+			var sh := shape(part + "_" + s)
+			if not sh.is_empty():
+				arm0[part] = _bounded(sh)
+		var o := "r" if s == "l" else "l"
+		var other_arm: Array = []
+		for kind in ["upper_arm_" + o, "forearm_" + o]:
+			var sh := shape(kind)
+			if not sh.is_empty():
+				other_arm.append(_bounded(sh))
+		var reaching: bool = r.has(hand)
+		var best := Vector2.ZERO
+		var best_cost := _turned_cost(arm0, Basis.IDENTITY, pivot, own_still, other_arm, opp_still, spare, reaching)
+		var cost0 := best_cost
+		var a := -limit
+		while a <= limit + 1e-3:
+			var b := -tilt_limit
+			while b <= tilt_limit + 1e-3:
+				if absf(a) + absf(b) > 1e-3:
+					var rot := Basis(axis, deg_to_rad(a)) * Basis(side_axis, deg_to_rad(b))
+					var c := _turned_cost(arm0, rot, pivot, own_still, other_arm, opp_still, spare, reaching) \
+						+ CLEAR_TURN * (absf(a) + absf(b))
+					if c < best_cost - 1e-5:
+						best_cost = c
+						best = Vector2(a, b)
+				b += CLEAR_STEP * 2.0
+			a += CLEAR_STEP if tilt_limit == 0.0 else CLEAR_STEP * 2.0
+		upper.global_basis = Basis(axis, deg_to_rad(best.x)) * Basis(side_axis, deg_to_rad(best.y)) * base
+		if OS.get_cmdline_user_args().has("--clear-log"):
+			print("%s arm %s: %s, turned %s deg, cut %.3f -> %.3f m" % [prefix, s, "reach" if r.has(hand) else "free",
+				best, cost0, _arm_cost(s, other, spare, r.has(hand))])
+
+
+## _arm_cost for the arm turned by `rot` about `pivot`: `arm0` its shapes as posed, the rest
+## (own trunk and thighs by kind, the other arm, the opponent) read once by clear().
+static func _turned_cost(arm0: Dictionary, rot: Basis, pivot: Vector3, own_still: Dictionary, other_arm: Array,
+		opp_still: Array, spare: Array, reaching: bool) -> float:
+	var cost := 0.0
+	for part in arm0:
+		var a0: Dictionary = arm0[part]
+		var arm := a0.duplicate()
+		arm["a"] = pivot + rot * ((a0["a"] as Vector3) - pivot)
+		arm["b"] = pivot + rot * ((a0["b"] as Vector3) - pivot)
+		arm["c"] = pivot + rot * ((a0["c"] as Vector3) - pivot)
+		for kind in OWN_HITS[part]:
+			if part == "hand" and spare.has(["self", kind]):
+				continue
+			var b: Dictionary = own_still[kind]
+			if not b.is_empty() and _near(arm, b, CLEAR_OWN):
+				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
+		for b in other_arm:
+			if _near(arm, b, CLEAR_OWN):
+				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
+		if part == "hand" and reaching:
+			continue
+		for b in opp_still:
+			if _near(arm, b, CLEAR_OPP):
+				cost += CLEAR_OPP_W * maxf(0.0, depth(arm, b) - CLEAR_OPP)
+	return cost
+
+
+## Shape `sh` with a bounding sphere ("c" its centre, "R" its radius: half its axis plus its
+## widest radius), so _near can skip pairs too far apart to cut ({} stays {}).
+static func _bounded(sh: Dictionary) -> Dictionary:
+	if sh.is_empty():
+		return sh
+	var wide: float = sh.get("r", 0.0)
+	if sh.has("profile"):
+		for pt in sh["profile"]:
+			wide = maxf(wide, float(pt[1]))
+	sh["c"] = ((sh["a"] as Vector3) + (sh["b"] as Vector3)) * 0.5
+	sh["R"] = ((sh["b"] as Vector3) - (sh["a"] as Vector3)).length() * 0.5 + wide
+	return sh
+
+
+## Whether `a` and `b` can be deeper than `allow` in each other: their bounding spheres overlap
+## by more than it (else depth() - allow <= 0, which the costs count as 0).
+static func _near(a: Dictionary, b: Dictionary, allow: float) -> bool:
+	var reach: float = float(a["R"]) + float(b["R"]) - allow
+	return reach > 0.0 and (a["c"] as Vector3).distance_squared_to(b["c"]) < reach * reach
+
+
+## How far arm `s` cuts past the allowances into its own body and the opponent's (a reaching
+## hand is meant to touch them: not counted there). clear() tries turns with _turned_cost, which
+## sums the same; this one reads the posed nodes (--clear-log's before / after).
+func _arm_cost(s: String, other, spare: Array, reaching: bool) -> float:
+	var cost := 0.0
+	for part in OWN_HITS:
+		var arm := shape(part + "_" + s)
+		if arm.is_empty():
+			continue
+		for kind in OWN_HITS[part]:
+			if part == "hand" and spare.has(["self", kind]):
+				continue
+			var b := shape(kind)
+			if not b.is_empty():
+				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
+		var o := "r" if s == "l" else "l"
+		for kind in ["upper_arm_" + o, "forearm_" + o]:       # the other arm
+			var b := shape(kind)
+			if not b.is_empty():
+				cost += maxf(0.0, depth(arm, b) - CLEAR_OWN)
+		if other == null or (part == "hand" and reaching):
+			continue
+		for kind in OPP_HITS:
+			var b: Dictionary = other.shape(kind)
+			if not b.is_empty():
+				cost += CLEAR_OPP_W * maxf(0.0, depth(arm, b) - CLEAR_OPP)
+	return cost
+
+
+## Geom `kind` as a round cone in world space: its axis from the joint end `a` to `b`, the
+## radius along it (`r`, or a limb's lathe `profile` read from the joint end); {} if not drawn
+## as one.
+func shape(kind: String) -> Dictionary:
+	if not geoms.has(kind):
+		return {}
+	var mi: MeshInstance3D = geoms[kind][0]
+	var g: Dictionary = geoms[kind][1]
+	var size: Array = g["size"]
+	var xf := mi.global_transform
+	match g["type"]:
+		"sphere":
+			return {"a": xf.origin, "b": xf.origin, "r": float(size[0]) * xf.basis.x.length()}
+		"capsule":
+			var half := float(size[1]) / 2.0 - float(size[0])
+			var jd := Style._joint_down(g)
+			var out := {"a": xf * Vector3(0, -half if jd else half, 0), "b": xf * Vector3(0, half if jd else -half, 0),
+				"r": float(size[0])}
+			if g.has("profile"):
+				out["profile"] = g["profile"]
+			return out
+	return {}
+
+
+static func _radius(sh: Dictionary, t: float) -> float:
+	if not sh.has("profile"):
+		return sh["r"]
+	var z: float = t * ((sh["b"] as Vector3) - (sh["a"] as Vector3)).length()
+	var prof: Array = sh["profile"]
+	for i in range(1, prof.size()):
+		var z1 := float(prof[i][0])
+		if z1 >= z:
+			var z0 := float(prof[i - 1][0])
+			var k: float = 0.0 if z1 <= z0 else (z - z0) / (z1 - z0)
+			return lerpf(float(prof[i - 1][1]), float(prof[i][1]), k)
+	return float(prof[-1][1])
+
+
+## How deep round cone `a` lies inside `b`: sampled along a's axis, each sample's sphere
+## against b's nearest point on its axis (0: apart).
+static func depth(a: Dictionary, b: Dictionary) -> float:
+	var deep := 0.0
+	var ab: Vector3 = b["b"] - b["a"]
+	var ll := ab.length_squared()
+	for i in 7:
+		var t := i / 6.0
+		var p: Vector3 = (a["a"] as Vector3).lerp(a["b"], t)
+		var u := 0.0 if ll < 1e-9 else clampf((p - b["a"]).dot(ab) / ll, 0.0, 1.0)
+		var q: Vector3 = b["a"] + ab * u
+		deep = maxf(deep, _radius(a, t) + _radius(b, u) - p.distance_to(q))
+	return deep
 
 
 ## Turn the head on its neck so the face looks at `tgt` (world), as far as the neck
