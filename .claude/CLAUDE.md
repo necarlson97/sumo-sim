@@ -1157,8 +1157,8 @@ the switch back), HELPED (bake it: one commit, `bake: SUMO_X=V (trial NAME)`, va
 losing branch and `ab_queue.SWITCHES` entry deleted, goldens rewritten), NOT HELPED (switch and code deleted, policy
 kept). The rule has a helped test (the behaviour itself, unhelped, paired seeds, a bar ordinary training won't clear
 alone) and a harm guard (rehearsed stages pooled p < 0.01, the rung p < 0.05). A trial is a queue item,
-`"phase": "live"`: `scripts\ab_queue.py check|add SPEC`, `status`, `wait NAME --final` in the background (one at a
-time; the ladder never stops for it). Tell the session waiting on it what the verdict will say and when. The ladder's
+`"phase": "live"`: `scripts\ab_queue.py check|add SPEC`, `status`, `wait NAME --final` in the background (the ladder never stops for it). The spec's
+`touches` (episode types, `body`, ...) lets trials that share nothing run side by side; overlapping ones queue. Tell the session waiting on it what the verdict will say and when. The ladder's
 switches live only in `runs/ab_queue/switches.json` (`ab_queue.py switches [VAR=VALUE]`; `ladder_switches.ps1` reads
 it); `ab_queue.SWITCHES` lists only open trials'. Settings meant to stay are arguments or config, not switches.
 Older runs play under today's code; to replay one exactly, check out its run_info.json "commit" (train.py records

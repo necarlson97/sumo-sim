@@ -34,6 +34,13 @@ A spec (JSON; paths relative to the spec's folder):
      "stage": "run",                        # optional: fail rather than run on another rung
      "stop": "chunk" | "now"}               # wait for the ladder's chunk to end (default) or not
 
+A trial ("phase": "live": switches, evals, optional probes, "probation") may also say what it touches:
+     "touches": ["strike"]                  # areas: an episode type, a reward term, "body", ...
+Open trials whose touches don't overlap run side by side (each with its own window, rollback point and rule);
+one that overlaps an open or earlier queued trial waits for it. A trial without "touches" touches everything
+and runs alone, as two-arm items (behaviour / cost) always do. Rolling one trial back (HARMED) restarts the
+windows of the others still open, from the restored policy (their rollback point becomes it).
+
 Per arm, optional: "init_from": "runs/x/students/m" starts that arm from the folder's latest.zip (and its
 _vecnormalize.pkl) in place of the source's, the rest of the run state copied as usual (a distilled student
 against its teacher, docs/multi_expert.md); "drop_args": ["--noise-shrink"] strips those flags (with their
@@ -392,6 +399,9 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
             err.append("probation.decide: a script beside the spec")
         if not spec.get("evals"):
             err.append("evals: at least one")
+        t = spec.get("touches")
+        if t is not None and not (isinstance(t, list) and t and all(isinstance(x, str) and x for x in t)):
+            err.append("touches: a list of area names (leave it out to run alone)")
         return err
     arms = spec.get("arms") or {}
     if len(arms) < 2:
@@ -870,8 +880,69 @@ def chunks_since(stage: str, since: str) -> int:
     return sum(1 for line in train_lines() if line.stage == stage and line.t >= since)
 
 
+def touches(name: str) -> set | None:
+    """What an item touches (spec "touches"); None: everything (no list, or a two-arm item)."""
+    spec = read_json(os.path.join(item_dir(name), "spec.json")) or {}
+    t = spec.get("touches")
+    return set(t) if spec.get("phase") == "live" and t else None
+
+
+def clash(a: str, b: str) -> bool:
+    ta, tb = touches(a), touches(b)
+    return ta is None or tb is None or bool(ta & tb)
+
+
+def probation_due(name: str) -> bool:
+    """Whether a probation's window is over (its chunks trained, or the ladder left its rung)."""
+    st = read_json(os.path.join(item_dir(name), "status.json"))
+    pr = st["probation"]
+    n = chunks_since(st["stage"], pr["since"])
+    if n > pr["chunks"] or (n >= pr["chunks"] and not train_pids(st["run"])):
+        return True
+    if ladder_train_line()["stage"] != st["stage"]:
+        say(f"the ladder moved on from {st['stage']} after {n} chunks: judging {name} now")
+        return True
+    return False
+
+
+def own_keys(pr: dict) -> set:
+    """The switches a trial changed."""
+    b, a = pr["switches_before"], pr["switches_after"]
+    return {k for k in set(b) | set(a) if b.get(k, "") != a.get(k, "")}
+
+
+def trial_rows(d: str, pr: dict) -> dict:
+    """Judging rows: the policy now under today's switches, and the rollback point under the same switches but
+    this trial's own taken back, so a trial running beside it is on (or off) in both rows alike."""
+    cur = read_switches()
+    back = {k: v for k, v in cur.items() if k not in own_keys(pr)}
+    back.update({k: v for k, v in pr["switches_before"].items() if k in own_keys(pr) and v})
+    return {"rollback": (os.path.join(d, "rollback", "latest.zip"), back),
+            "now": (os.path.join(d, "now", "latest.zip"), cur)}
+
+
+def restart_windows(after: str, since: str, restored: str):
+    """`after` (on since `since`) was rolled back, putting `restored` back as the live run: the chunks every
+    other open trial trained since then are gone, so its window starts again now. One that went on after
+    `after` did had its rollback point on the discarded branch: it becomes the restored policy (which never
+    trained with it). One that went on before keeps its own (the restored policy descends from it)."""
+    for s_ in items():
+        if s_["state"] != "probation" or s_["name"] == after:
+            continue
+        d = item_dir(s_["name"])
+        pr = dict(s_["probation"])
+        moved = pr["since"] >= since
+        if moved:
+            shutil.rmtree(os.path.join(d, "rollback"), ignore_errors=True)
+            snapshot(restored, os.path.join(d, "rollback"))
+        pr["since"] = now()
+        set_status(s_["name"], probation=pr)
+        note(f"trial {s_['name']}: window restarted ({after} was rolled back; "
+             + ("its rollback point is now the restored policy)" if moved else "its rollback point stays)"))
+
+
 def run_probation(name: str, dry=False) -> bool:
-    """Phase 3: wait for the promoted change's chunks, then keep it or roll it back."""
+    """Phase 3: once the promoted change's chunks are trained (probation_due), keep it or roll it back."""
     d = item_dir(name)
     spec = read_json(os.path.join(d, "spec.json"))
     st = read_json(os.path.join(d, "status.json"))
@@ -882,13 +953,7 @@ def run_probation(name: str, dry=False) -> bool:
     if dry:
         say(f"[dry] probation {name}: {n} of {pr['chunks']} chunks done; then judge live {run} against its rollback point")
         return False
-    while True:
-        n = chunks_since(st["stage"], pr["since"])
-        if n > pr["chunks"] or (n >= pr["chunks"] and not train_pids(run)):
-            break
-        if ladder_train_line()["stage"] != st["stage"]:
-            say(f"the ladder moved on from {st['stage']} after {n} chunks: judging now")
-            break
+    while not probation_due(name):
         relaunch_ladder()      # (does nothing while it runs; brings it back if it died)
         time.sleep(POLL * 4)
     stop_ladder(run, "now")
@@ -898,8 +963,7 @@ def run_probation(name: str, dry=False) -> bool:
     if passed:
         say(f"{run} passed during probation: judging its passed policy, runs/{run}")
     snapshot(src, os.path.join(d, "now"))
-    rows = {"rollback": (os.path.join(d, "rollback", "latest.zip"), pr["switches_before"]),
-            "now": (os.path.join(d, "now", "latest.zip"), pr["switches_after"])}
+    rows = trial_rows(d, pr)
     evals = spec["probation"].get("evals") or spec["evals"]
     pd = os.path.join(d, "probation")
     os.makedirs(pd, exist_ok=True)
@@ -916,13 +980,15 @@ def run_probation(name: str, dry=False) -> bool:
         swap_live(live, arch, pr["archive"])
     # take back only this A/B's switch changes (a hand edit since stays)
     cur = read_switches()
-    for k in set(pr["switches_before"]) | set(pr["switches_after"]):
+    for k in own_keys(pr):
         if cur.get(k, "") == pr["switches_after"].get(k, ""):
             if pr["switches_before"].get(k, ""):
                 cur[k] = pr["switches_before"][k]
             else:
                 cur.pop(k, None)
     write_switches(cur, f"A/B {name}: rolled back after probation")
+    if not passed:
+        restart_windows(name, pr["since"], live)
     moved = (f"runs/{run} passed during probation and the ladder has moved on from its policy, so no folders were "
              f"moved: only the switches were taken back (the rollback point is {os.path.relpath(pr['archive'], ROOT)})"
              if passed else
@@ -955,9 +1021,24 @@ def cmd_run(a):
         its = items()
         prob = [s for s in its if s["state"] == "probation"]
         queued = [s for s in its if s["state"] == "queued"]
-        it = prob[0] if prob else (queued[0] if queued else None)
-        if it is None:
+        if not prob and not queued:
             break
+        it = None
+        if a.dry:
+            it = prob[0] if prob else queued[0]
+        else:
+            due = [s for s in prob if probation_due(s["name"])]
+            if due:
+                it = due[0]
+            else:               # the first queued item that clashes with no open trial and no earlier queued one
+                for k, q in enumerate(queued):
+                    if not any(clash(q["name"], o["name"]) for o in prob + queued[:k]):
+                        it = q
+                        break
+        if it is None:          # trials open, nothing due, nothing can start beside them
+            relaunch_ladder()   # (does nothing while it runs; brings it back if it died)
+            time.sleep(POLL * 4)
+            continue
         try:
             if it["state"] == "probation":
                 run_probation(it["name"], a.dry)

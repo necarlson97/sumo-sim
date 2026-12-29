@@ -21,9 +21,9 @@ And it can't:
   runs, and a trial is one run. A verdict is about this run.
 - **Separate the change from the run's own drift.** No control trains alongside, so whatever ordinary training does in
   the window counts for the change. A helped test needs a bar training alone wouldn't clear in that time.
-- **Pull apart two changes made in the same window.** One trial runs at a time (the queue sees to it), but code edits
-  brought in by restart-at-save during a trial count toward its verdict too. Edits that don't touch what the trial
-  measures are fine; an edit to the same behaviour waits, or becomes the next trial.
+- **Pull apart two changes made in the same window.** Trials that touch the same thing queue behind each other
+  (below), but code edits brought in by restart-at-save during a trial count toward its verdict too. Edits that don't
+  touch what the trial measures are fine; an edit to the same behaviour waits, or becomes the next trial.
 - **See small effects.** Variants flip 30-45% of paired seeds, so a 15-point difference needs ~128-150 paired seeds
   (`probe_stats.py` sizes it); 16 seeds only show ~35 points.
 
@@ -40,10 +40,26 @@ And it can't:
    - `verdict` (`HARMED`, `HELPED` or `NOT HELPED`) and `why`, one line with the numbers.
 3. **The spec**: `"phase": "live"`, the `switches`, `evals` (the rung and every rehearsed stage, for the guard),
    `probes` (scripts that write per-episode JSON, `{model}` and `{out}` filled in, run on both rows), and
-   `"probation": {"chunks": N, "decide": "probation.py"}`. `ab_queue.py check SPEC` validates it, `add SPEC` queues it.
+   `"probation": {"chunks": N, "decide": "probation.py"}`, and `touches` (next section). `ab_queue.py check SPEC`
+   validates it, `add SPEC` queues it.
 4. **Tell whoever is waiting**: what the verdict will say and when (`ab_queue.py wait NAME --final`).
 
 `runs/ab_queue/strike_pick_gap_trial/` and `runs/ab_queue/pull_power/` are worked examples.
+
+### Trials side by side
+
+Sessions queue their trials independently; the spec's `"touches"` says which can share the run. It lists what the
+change acts on and what its rule measures: episode types (`"pull"`, `"strike"`, `"lift"`), a reward or help family,
+`"body"`, `"obs"`, a rehearsed stage. Two open trials whose lists share no name run side by side, each with its own
+window, rollback point and rule; a trial whose list overlaps an open trial's, or an earlier queued one's, waits for
+it. A trial without `touches` overlaps everything and runs alone, and two-arm items (below) always do. Name an area
+whenever the change could plausibly move it: a missed overlap mixes two verdicts, a spurious one only costs a wait.
+
+Running beside each other, each trial is judged under today's switches with only its own taken back in the rollback
+row, so the other's switch is on in both rows alike; the harm guard still sees the other's effect on the stages they
+share, which is why anything that might show there belongs in `touches`. A trial rolled back (HARMED) discards the
+chunks every other open trial trained since it went on, so their windows start again; one that went on after it gets
+the restored policy as its rollback point. Trials start one at a time, each after the running chunk ends.
 
 ### Which settings for which question
 
@@ -58,7 +74,8 @@ And it can't:
 - **A metric that can't be gamed**: a lunge into a fall isn't speed; a dive onto B isn't a lift.
 - **A bar ordinary training won't clear alone** in the window: a minimum effect (+4 points, +0.05) as well as 2
   standard errors.
-- **Longer windows cost nothing on the ladder** (it trains on either way) but hold the next trial back. Pick the
+- **Longer windows cost nothing on the ladder** (it trains on either way) but hold back the next trial that
+  touches the same thing. Pick the
   shortest window the behaviour needs.
 
 ## Verdicts
