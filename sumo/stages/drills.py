@@ -247,6 +247,13 @@ class Drills(ShikiriStart, OpponentStage):
     # policy's close-in swings went from 2% of its strokes landing 3% to 7% landing 14%, level with its jabs there
     # (stroke_probe.py, 240 strike episodes each, runs/probe/stroke_swing/): kept to teach the swing.
     strike_pick_gap = (0.7, 0.1)
+    # `$SUMO_STRIKE_SWING_IMITATE` K (2026-12-29, trial strike_swing_imitate; off: 1): a strike row whose stroke the gap
+    # rule forced to the swing (either hand, `_strike_forced`) weighs K x in the imitation (its "weight_k": the label's
+    # `label_weights` 4, a helped row's 1, either still x its stroke's outcome, symmetric_ppo IMITATE_HIT / MISS). Why
+    # (stroke_probe.py, live latest 2026-12-29, same 240 seeds unhelped / helped): close in the help's swing lands 16%,
+    # the policy's own 3% on the 5% of its strokes it swings; none of the swing's shape settings moved the help's past
+    # noise (all 15-20%, runs/probe/stroke_swing/grid/), so the gap left is the policy's imitation of it
+    strike_swing_imitate = float(os.environ.get("SUMO_STRIKE_SWING_IMITATE", "") or 1.0)
     _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
     _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
     # strike's rhythm pay (since 2026-12-14), unhelped strike episodes within `hand_help_dist` of B: each hand's speed
@@ -1596,6 +1603,10 @@ class Drills(ShikiriStart, OpponentStage):
             row["shown"] = bool(self._helped)
             if self.strike_imitate_step != 1.0:
                 row["step"] = (list(range(t0, t0 + 6)), float(self.strike_imitate_step))
+            kinds = self._kinds()
+            if self.strike_swing_imitate != 1.0 and self._strike_forced is not None and any(
+                    self._strike_forced[h] and kinds[self._strike_pick[h]] == "swing" for h in (0, 1)):
+                row["weight_k"] = float(self.strike_swing_imitate)
         return row
 
     def opponent_command(self, env, i):
