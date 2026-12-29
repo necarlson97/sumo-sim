@@ -107,6 +107,11 @@ const BULGE_BAND := Vector2(0.04, 2.5)    # m wide at least, else this many time
 
 ## The squash on or off (--squash=0 off, to compare).
 static var squash := true
+## The jiggle on or off (--jiggle=0 off, to compare).
+static var jiggle_on := true
+## The most a press swells the skin round it, m (--bulge-max=M; 0: no cap). A deep press (an own arm
+## sunk 13 cm into the soft belly) swelled the flank ~8 cm at BULGE_K, reading as an artifact.
+static var bulge_max := 0.03
 
 ## Scales everything (hit lab --skin=K; 0 turns it off).
 static var strength := 1.0
@@ -215,6 +220,10 @@ static func link(all: Array) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--squash="):
 			squash = arg.get_slice("=", 1) != "0"
+		elif arg.begins_with("--jiggle="):
+			jiggle_on = arg.get_slice("=", 1) != "0"
+		elif arg.begins_with("--bulge-max="):
+			bulge_max = float(arg.get_slice("=", 1))
 	for sk in all:
 		sk.others = all.filter(func(o): return o != sk).map(func(o): return weakref(o))
 
@@ -329,7 +338,7 @@ func _update(t: float) -> int:
 		sources.sort_custom(func(a, b): return a[0] > b[0])
 		sources.resize(MAX)
 	var tj := Time.get_ticks_usec()
-	var jig := _jiggle(t) if strength > 0.0 else {}
+	var jig := _jiggle(t) if strength > 0.0 and jiggle_on else {}
 	prof["jig_us"] = prof.get("jig_us", 0) + Time.get_ticks_usec() - tj
 	for part in _parts_mats:
 		var mats: Array = _parts_mats[part]
@@ -424,7 +433,7 @@ func _squashes(part: String) -> Array:
 				continue
 			var n := v / d
 			var depth: float = pen * 0.5 if f[1] else pen      # two soft parts share it
-			var c := Vector4(maxf(BULGE_BAND.x, BULGE_BAND.y * depth), BULGE_K * depth * strength, 0.0, 0.0)
+			var c := Vector4(maxf(BULGE_BAND.x, BULGE_BAND.y * depth), (minf(BULGE_K * depth, bulge_max) if bulge_max > 0.0 else BULGE_K * depth) * strength, 0.0, 0.0)
 			if f[1]:
 				var at: Vector3 = cp[0] + n * (float(A[2]) - depth)
 				out.append([depth, Vector4(at.x, at.y, at.z, 1.0), Vector4(n.x, n.y, n.z, 0.0), c])

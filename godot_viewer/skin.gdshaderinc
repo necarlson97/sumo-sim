@@ -75,37 +75,77 @@ vec3 skin_jiggle(vec3 p) {
 	return o;
 }
 
-// Point p (already dented and jiggled; n its normal before) pressed out of whatever presses into the part,
-// the skin just outside swelling a little (the flesh pushed aside).
-vec3 skin_squash(vec3 p, vec3 n) {
-	for (int i = 0; i < squash_count; i++) {
-		float band = squash_c[i].x;
-		float amp = squash_c[i].y;
-		if (squash_a[i].w < 1.5) {
-			vec3 nn = squash_b[i].xyz;
-			float h = dot(p - squash_a[i].xyz, nn);           // > 0 past the interface
-			if (h < 0.0 && h > -band) {
-				p += n * (amp * sin(3.14159 * -h / band));
-				h = dot(p - squash_a[i].xyz, nn);
-			}
-			if (h > 0.0) {
-				p -= nn * h;
-			}
+// Signed distance (m) from p to press i's surface: < 0 inside it.
+float squash_dist(int i, vec3 p) {
+	if (squash_a[i].w < 1.5) {
+		return -dot(p - squash_a[i].xyz, squash_b[i].xyz);     // past the interface is inside
+	}
+	vec3 a = squash_a[i].xyz;
+	vec3 ab = squash_b[i].xyz - a;
+	vec3 q = a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+	return length(p - q) - squash_b[i].w;
+}
+
+// p moved out of press i if inside it: a soft-vs-soft interface straight back to its plane; a firm part
+// along -n, the skin's inward normal, to where that ray leaves the capsule (bisected: a capsule is convex,
+// so the ray leaves it once). Not to the capsule's nearest surface: once an arm is sunk past its own
+// middle that is its outer side, and the skin wrapped over the arm from outside, swelling the flank by
+// the arm's thickness.
+vec3 squash_out(int i, vec3 p, vec3 n) {
+	if (squash_a[i].w < 1.5) {
+		vec3 nn = squash_b[i].xyz;
+		float h = dot(p - squash_a[i].xyz, nn);
+		return h > 0.0 ? p - nn * h : p;
+	}
+	if (squash_dist(i, p) >= 0.0) {
+		return p;
+	}
+	float lo = 0.0;
+	float hi = 2.0 * squash_b[i].w + length(squash_b[i].xyz - squash_a[i].xyz);
+	for (int k = 0; k < 10; k++) {
+		float t = 0.5 * (lo + hi);
+		if (squash_dist(i, p - n * t) < 0.0) {
+			lo = t;
 		} else {
-			vec3 a = squash_a[i].xyz;
-			vec3 ab = squash_b[i].xyz - a;
-			float r = squash_b[i].w;
-			vec3 q = a + ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
-			vec3 v = p - q;
-			float d = length(v) - r;
-			if (d > 0.0 && d < band) {
-				p += n * (amp * sin(3.14159 * d / band));
-				v = p - q;
-				d = length(v) - r;
-			}
-			if (d < 0.0) {
-				p = q + v * (r / max(length(v), 1e-5));
-			}
+			hi = t;
+		}
+	}
+	return p - n * hi;
+}
+
+// Point p (already dented and jiggled; n its normal before) pressed out of whatever presses into the part,
+// the skin just outside swelling a little (the flesh pushed aside). All the presses are one shape, their
+// union (the nearest press's distance), with one swell round it: an arm's upper arm and forearm, two
+// presses meeting at the elbow, swell once, not twice where their bands overlap. The swell's band and
+// height are blended over the presses near p (weights falling to 0 at each one's band edge), so it
+// doesn't step where the nearest press changes.
+vec3 skin_squash(vec3 p, vec3 n) {
+	if (squash_count == 0) {
+		return p;
+	}
+	float d = 1e9;
+	float wsum = 0.0;
+	float band = 0.0;
+	float amp = 0.0;
+	for (int i = 0; i < squash_count; i++) {
+		float di = squash_dist(i, p);
+		d = min(d, di);
+		float w = 1.0 - clamp(di / squash_c[i].x, 0.0, 1.0);
+		w *= w;
+		wsum += w;
+		band += w * squash_c[i].x;
+		amp += w * squash_c[i].y;
+	}
+	if (d > 0.0 && wsum > 1e-6) {
+		band /= wsum;
+		amp /= wsum;
+		if (d < band) {
+			p += n * (amp * sin(3.14159 * d / band));
+		}
+	}
+	for (int k = 0; k < 2; k++) {               // twice: out of one press can be into another (the elbow)
+		for (int i = 0; i < squash_count; i++) {
+			p = squash_out(i, p, n);
 		}
 	}
 	return p;
