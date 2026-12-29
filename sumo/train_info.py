@@ -642,7 +642,7 @@ def side_bars(run: str) -> list[dict]:
 # ---------------------------------------------------------------- trials (docs/trials.md)
 
 TRIAL_JUDGE_S = 45 * 60     # a trial's judging (evals, probes, the rule) when no earlier trial says how long it takes
-VERDICT_KEEP_S = 24 * 3600  # how long a verdict stays on the card while its switch is still in the code
+VERDICT_KEEP_S = 24 * 3600  # how long a HELPED / HARMED verdict stays on the card while its switch is in the code
 TOUCH_COLORS = ["sky", "mint", "coral", "butter", "#e8a87c", "#8fb8a8", "#b0a4d8", "#d4a5a5"]
 VERDICT_COLORS = {"HELPED": "#2f9e6f", "HARMED": "coral", "NOT HELPED": "ink"}
 
@@ -727,7 +727,8 @@ def trial_bars(run: str) -> list[dict]:
     """The trials on `run` (the queue's live items, docs/trials.md), for the training card: a butter bar per open
     trial (its window's chunks, the one underway counted by its steps, then judging; a tick where the window
     ends), its touches as chips; one muted line for queued trials and whom each waits for; and the verdicts of
-    the last day whose switch is still in the code (bake or delete it)."""
+    the last day whose switch is still in the code (bake or delete it), a NOT HELPED one's for as long as its
+    switch is set aside (its session bakes, deletes or extends it) and no trial extends it."""
     from sumo.ladder_log import train_lines
     items = _queue_items()
     out, now = [], time.time()
@@ -772,7 +773,8 @@ def trial_bars(run: str) -> list[dict]:
                f"judges the policy now against its rollback point (~{round(t_judge / 60)} min; the tick).\n"
                f"Touches: {', '.join(_touches(spec) or ['everything (runs alone)'])}; trials touching none of "
                "these can run beside it.\n"
-               "HARMED rolls the run and the switch back; HELPED is baked; NOT HELPED is deleted (docs/trials.md)."
+               "HARMED rolls the run and the switch back; not harmed, the switch stays on and its session bakes, "
+               "deletes or extends it (docs/trials.md)."
                + (f"\nIts window restarted when another trial was rolled back." if pr.get("restarted") else "")
                + ("" if runner else "\nThe queue's runner isn't running: `ab_queue.py run` (or `add`) starts it."))
         out.append({"key": f"trial_{name}", "frac": max(0.0, min(1.0, frac)), "color": "butter",
@@ -807,19 +809,25 @@ def trial_bars(run: str) -> list[dict]:
         v = st.get("probation_verdict") or {}
         if st.get("state") not in ("kept", "rolled_back") or not st.get("judged") or st.get("run") != run:
             continue
-        if now - _epoch(st["judged"]) > VERDICT_KEEP_S:
+        verdict = v.get("verdict") or ("NOT HELPED" if st["state"] == "kept" else "HARMED")
+        verdict = next((k for k in VERDICT_COLORS if verdict.startswith(k)), "NOT HELPED")
+        if verdict != "NOT HELPED" and now - _epoch(st["judged"]) > VERDICT_KEEP_S:
             continue
         own = _own_switches(st.get("probation", {}))
         if not own or not (set(own) & live_sw):
             continue
-        verdict = v.get("verdict") or ("NOT HELPED" if st["state"] == "kept" else "HARMED")
-        todo = {"HELPED": "bake it", "NOT HELPED": "delete the switch", "HARMED": "delete the switch's code"}[verdict]
+        if any(s2.get("state") in ("queued", "running", "probation") and sp2.get("extends") == st["name"]
+               for s2, sp2 in items):
+            continue    # extended: the open trial's line says it
+        todo = {"HELPED": "bake it", "NOT HELPED": "set aside: bake, delete or extend",
+                "HARMED": "delete the switch's code"}[verdict]
         out.append({"key": f"verdict_{st['name']}", "frac": None, "label_color": VERDICT_COLORS[verdict],
                     "label": f"{st['name']}: {verdict} · {todo}",
                     "chips": _touch_chips(spec),
                     "tip": f"Trial {st['name']} judged {st['judged'][5:16]}: {v.get('why', '')}\n"
                            f"Its switch ({', '.join(own)}) is still in the code: {todo} (docs/trials.md \"Verdicts\"). "
-                           "No new trial's switch work should start until it is."})
+                           + ("Not harmed: it stays on while its session decides." if verdict == "NOT HELPED"
+                              else "No new trial's switch work should start until it is.")})
     return out
 
 

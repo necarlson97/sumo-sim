@@ -40,6 +40,9 @@ Open trials whose touches don't overlap run side by side (each with its own wind
 one that overlaps an open or earlier queued trial waits for it. A trial without "touches" touches everything
 and runs alone, as two-arm items (behaviour / cost) always do. Rolling one trial back (HARMED) restarts the
 windows of the others still open, from the restored policy (their rollback point becomes it).
+A trial judged not harmed keeps its switch on until its session bakes it, deletes it or extends it:
+     "extends": "pull_power"                # a later trial on the same switches, judged against that one's
+                                            # rollback point (its window counts the new chunks only)
 
 Per arm, optional: "init_from": "runs/x/students/m" starts that arm from the folder's latest.zip (and its
 _vecnormalize.pkl) in place of the source's, the rest of the run state copied as usual (a distilled student
@@ -402,6 +405,15 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
         t = spec.get("touches")
         if t is not None and not (isinstance(t, list) and t and all(isinstance(x, str) and x for x in t)):
             err.append("touches: a list of area names (leave it out to run alone)")
+        if spec.get("extends"):
+            prev = read_json(os.path.join(item_dir(spec["extends"]), "status.json")) or {}
+            pr0 = prev.get("probation") or {}
+            if prev.get("state") != "kept" or not pr0:
+                err.append(f"extends: {spec['extends']} is not a trial judged not harmed")
+            elif not os.path.exists(os.path.join(item_dir(spec["extends"]), "rollback", "latest.zip")):
+                err.append(f"extends: {spec['extends']} has no rollback point left")
+            elif set(spec.get("switches") or {}) != own_keys(pr0):
+                err.append(f"extends: the switches must be {spec['extends']}'s own, {sorted(own_keys(pr0))}")
         return err
     arms = spec.get("arms") or {}
     if len(arms) < 2:
@@ -854,6 +866,8 @@ def run_live(name: str, d: str, spec: dict, line: dict, base: dict, dry=False) -
     2026-12-18, now queued: it waits its turn, so no A/B's arms or probation run on top of it)."""
     run = line["run"]
     after = with_changes(base, spec["switches"])
+    if spec.get("extends"):
+        return run_extension(name, d, spec, line, base, after, dry)
     if dry:
         say(f"[dry] live {name}: {spec.get('question', '')}")
         say(f"[dry] switches {base} -> {after}; probation {spec['probation']['chunks']} chunks")
@@ -873,6 +887,34 @@ def run_live(name: str, d: str, spec: dict, line: dict, base: dict, dry=False) -
     set_status(name, state="probation", decided=now(), promoted="live (no arms)", probation=probation)
     relaunch_ladder()
     return stopped or True
+
+
+def run_extension(name, d, spec, line, base, after, dry=False) -> bool:
+    """A trial extending a not-harmed one (spec "extends"): the same switches, already on, train another window,
+    judged against the first trial's rollback point and the switches it had before (so the verdict covers all the
+    chunks since the switch first went on). Nothing on the ladder changes, so it neither stops nor relaunches it."""
+    first = spec["extends"]
+    pr0 = read_json(os.path.join(item_dir(first), "status.json"))["probation"]
+    before = dict(after)
+    for k in own_keys(pr0):
+        before.pop(k, None)
+        if pr0["switches_before"].get(k, ""):
+            before[k] = pr0["switches_before"][k]
+    if dry:
+        say(f"[dry] extend {first} as {name}: {spec['probation']['chunks']} more chunks, judged against "
+            f"{os.path.relpath(pr0['archive'], ROOT)}")
+        return False
+    set_status(name, state="running", started=now(), run=line["run"], stage=line["stage"], switches=base)
+    shutil.copytree(os.path.join(item_dir(first), "rollback"), os.path.join(d, "rollback"))
+    if after != base:
+        write_switches(after, f"live {name}")
+    probation = {"chunks": spec["probation"]["chunks"], "since": now(), "archive": pr0["archive"],
+                 "switches_before": before, "switches_after": after, "extends": first}
+    note(f"live {name} (runs/ab_queue/{name}) extends {first}: {spec.get('question', '')} Switches now "
+         f"{read_switches()}; judged against {first}'s rollback point {os.path.relpath(pr0['archive'], ROOT)}. "
+         f"On probation for {probation['chunks']} more chunks.")
+    set_status(name, state="probation", decided=now(), promoted=f"live (extends {first})", probation=probation)
+    return True
 
 
 def chunks_since(stage: str, since: str) -> int:

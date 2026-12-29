@@ -1158,8 +1158,9 @@ included). Read it before trying a reward or help for a gait.
 aren't sure of goes on the live run behind a `$SUMO_*` switch for N ladder chunks, judged against the rollback point
 (the snapshot when the switch went on) by a rule written first, `probation.py`: HARMED (the runner rolls the run and
 the switch back), HELPED (bake it: one commit, `bake: SUMO_X=V (trial NAME)`, value made the code's, env read,
-losing branch and `ab_queue.SWITCHES` entry deleted, goldens rewritten), NOT HELPED (switch and code deleted, policy
-kept). The rule has a helped test (the behaviour itself, unhelped, paired seeds, a bar ordinary training won't clear
+losing branch and `ab_queue.SWITCHES` entry deleted, goldens rewritten), NOT HELPED (not harmed: the switch stays on,
+set aside for the session that asked to bake, delete, or extend with a trial `"extends": "NAME"` judged against the
+first one's rollback point). The rule has a helped test (the behaviour itself, unhelped, paired seeds, a bar ordinary training won't clear
 alone) and a harm guard (rehearsed stages pooled p < 0.01, the rung p < 0.05). A trial is a queue item,
 `"phase": "live"`: `scripts\ab_queue.py check|add SPEC`, `status`, `wait NAME --final` in the background (the ladder never stops for it). The spec's
 `touches` (episode types, `body`, ...) lets trials that share nothing run side by side; overlapping ones queue. Tell the session waiting on it what the verdict will say and when. The ladder's

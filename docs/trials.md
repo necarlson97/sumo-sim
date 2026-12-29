@@ -3,7 +3,8 @@
 How a change to training (a reward term, a help, a dial, the dummy, the body, an observation block) goes in or
 comes out, since 2026-12-28. Every change we aren't sure of is a **trial**: it goes on the live run behind a switch,
 for a fixed number of ladder chunks, and a rule written beforehand says whether it helped, harmed, or did neither.
-Helped, it is baked into the code; harmed, it is rolled back; neither, it is deleted. No switch outlives its trial.
+Harmed, the runner rolls it back, so the next trial starts clean; not harmed, the switch stays on and is set aside for
+the session that asked, which bakes it, deletes it or extends it for another window. A switch lives only until then.
 
 ## What a trial can and can't tell you
 
@@ -36,7 +37,7 @@ And it can't:
    (`sumo/ab.py`: `ab.load`, `ab.pooled`, `ab.flips`, `ab.paired`, `ab.worse`; rows `rollback` and `now`) and prints one
    JSON object with:
    - `keep`: not harmed (the runner keeps the live policy and the switch; `false` rolls both back);
-   - `helped`: bake it;
+   - `helped`: the behaviour cleared its bar (evidence for the session's choice, not an instruction to the runner);
    - `verdict` (`HARMED`, `HELPED` or `NOT HELPED`) and `why`, one line with the numbers.
 3. **The spec**: `"phase": "live"`, the `switches`, `evals` (the rung and every rehearsed stage, for the guard),
    `probes` (scripts that write per-episode JSON, `{model}` and `{out}` filled in, run on both rows), and
@@ -63,7 +64,7 @@ the restored policy as its rollback point. Trials start one at a time, each afte
 
 The live viewer's training card shows each open trial on the run (`train_info.trial_bars`): its touches as chips, a butter
 bar over its window and judging, the verdict's ETA and how many trials are queued (the list, and whom each waits for, in
-its tooltip); after a verdict, a line in its colour until the switch is baked or deleted. The gate block's head tags an
+its tooltip); after a verdict, a line in its colour until the switch is baked, deleted or extended. The gate block's head tags an
 episode whose type a trial touches (`trial NAME`): its numbers may be moving with the switch.
 
 ### Which settings for which question
@@ -90,11 +91,18 @@ episode whose type a trial touches (`trial NAME`): its numbers may be moving wit
 - **HELPED**: bake it in one commit, `bake: SUMO_X=V (trial NAME)`: the value becomes the code's, the environment read,
   the losing branch and the `SWITCHES` entry deleted, the goldens it changes rewritten (`tests/golden.py --update -k`),
   and the comment beside the code saying when and on what evidence. A later doubt is a `git revert` of that commit.
-- **NOT HELPED**: the switch comes off (`ab_queue.py switches SUMO_X=`) and its code is deleted in one commit; the live
-  policy is kept (it wasn't harmed). The losing idea is in git history.
+- **NOT HELPED** (not harmed, the bar not cleared): the switch stays on, set aside for the session that asked to talk
+  over with the user (it may still be worth having: a small gain short of the bar, or a change the rest leans on).
+  It chooses one:
+  - **bake** it, as HELPED;
+  - **delete** it: the switch comes off (`ab_queue.py switches SUMO_X=`) and its code is deleted in one commit; the
+    live policy is kept. The idea is in git history;
+  - **extend** it: a new trial with `"extends": "NAME"`, the same switches, its own window and rule, judged against
+    the first trial's rollback point (so the verdict covers every chunk since the switch went on); it changes nothing
+    on the ladder, and a HARMED verdict rolls back to that first point.
 
-The runner only acts on `keep`; baking or deleting is a session's job, and nothing should start the next trial's
-switch work while a decided switch is still in the code.
+The runner only acts on `keep`. A set-aside switch doesn't hold the queue: later trials judge it on in both rows (it
+is part of today's switches), and the card keeps its verdict line until it is baked, deleted or extended.
 
 ## The switches
 
