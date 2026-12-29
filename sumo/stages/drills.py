@@ -355,6 +355,23 @@ class Drills(ShikiriStart, OpponentStage):
     lead = 0
     yank_duty = 0.3 / 0.7
     yank_in, yank_down = 0.3, 0.15   # m
+    # the hikiotoshi yank (`$SUMO_PULL_HIKI`=1, since 2026-12-29, a trial on top of pull_power; off: unset). The gate
+    # probe of pull_power's 4 chunks (runs/probe/pull_diag/v_*, 32 + 32 unhelped, its rollback point vs after): A learnt
+    # to pull down (pull_still 7 -> 42 N at the median, pull 1 -> 48 N) but never snapped (no counted pull's rise past
+    # SNAP_MIN) and peaked at 353 N (the one real pull_still win: 900 N, 99 N down). So, during the yank:
+    # - the held hands' target `hiki_in` m toward me and `hiki_down` m down (yank_in / yank_down's 0.3 / 0.15): a
+    #   farther target in the same time, a faster and harder arm (the slew and the PD go as fast as they can)
+    # - the snap's score starting at `pull_snap_min` x my weight of rise (strategies SNAP_MIN 0.15): the half snaps
+    #   A makes pay a little, a slow pull (~0.05) nothing
+    # imitated as the yank is (helped: carried out; unhelped: a label). A footstep back and aside during the yank (the
+    # walk command, A_GAIT forward / left, as a label) was tried and dropped: carried out it felled A in 10-14 of 16
+    # helped pull_still episodes (on the beat or held, back or aside), against 3-4 with the arms alone
+    # (runs/probe/pull_diag/hv_*, live latest 2026-12-29, seeds 9000+, gate dials; arms alone 1 win of 16, the
+    # yank as before 1 of 32)
+    _pull_hiki = os.environ.get("SUMO_PULL_HIKI", "") not in ("", "0")
+    hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
+    hiki_down = 0.4 if _pull_hiki else 0.0          # m
+    pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
     _turn_yaw0 = None
     # the hand-hold's start is in the middle for pull (not shifted toward B's bales).
     # Probe 2026-11-23 (13:25 snapshot, gate dials, unhelped pull, seeds 9000-9095): base 25/96 wins;
@@ -1354,7 +1371,8 @@ class Drills(ShikiriStart, OpponentStage):
         for h in range(2):
             if not held[h]:
                 continue
-            p = d.site_xpos[w.site["hand_" + "lr"[h]]] - self.yank_in * u3 - np.array([0.0, 0.0, self.yank_down])
+            y_in, y_down = (self.hiki_in, self.hiki_down) if self.hiki_in > 0.0 else (self.yank_in, self.yank_down)
+            p = d.site_xpos[w.site["hand_" + "lr"[h]]] - y_in * u3 - np.array([0.0, 0.0, y_down])
             off = (p - o) @ Rh - w.t_center[h] - w.target_offset[h]
             off[1] *= w.mirror_y[h]
             prior[t0 + 3 * h:t0 + 3 * h + 3] = np.clip(np.where(off >= 0, off / w.t_pos[h], off / w.t_neg[h]), -1.0, 1.0)
@@ -1663,6 +1681,7 @@ class Drills(ShikiriStart, OpponentStage):
             self.tracker.pull_down = float(self.pull_down_w)
             self.tracker.snap_on = self.pull_snap_w > 0.0
             self.tracker.twist_on = self.pull_twist_w > 0.0
+            self.tracker.snap_min = float(self.pull_snap_min)
         self._snap_paid, self._twist_paid = 0, 0.0
         self._statue_ep = False
         if self.slot == "strike" and float(self.strike_statue_share) > 0.0:     # (no draw at 0: the gate's rng unchanged)

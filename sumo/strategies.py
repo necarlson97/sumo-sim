@@ -553,6 +553,7 @@ class SlotTracker:
         # pull's down and snap and twist (stages.Drills `pull_down`, `pull_snap_w`, `pull_twist_w`; off: 0 / False)
         self.pull_down = 0.0              # weight on my grips' downward pull on them in the pull force (`_yank`)
         self.snap_on = False
+        self.snap_min = SNAP_MIN          # (stages.Drills `pull_snap_min`: the score's start, x my weight)
         self.snap_step = 0.0              # 0..1: a snap's score, on the step its window closes (else 0)
         self.snaps = 0                    # snaps scored above 0
         self._f_hist: deque = deque()     # (t, pull force N) over the last 2 x SNAP_WIN s
@@ -972,7 +973,7 @@ class SlotTracker:
             self._snap[2] = max(self._snap[2], f)
             if t - self._snap[0] >= SNAP_WIN - 1e-9:
                 rise = (self._snap[2] - self._snap[1]) / weight
-                self.snap_step = float(clip((rise - SNAP_MIN) / (SNAP_FULL - SNAP_MIN), 0.0, 1.0))
+                self.snap_step = float(clip((rise - self.snap_min) / (SNAP_FULL - self.snap_min), 0.0, 1.0))
                 self.snaps += self.snap_step > 0.0
                 self._snap = None
 
