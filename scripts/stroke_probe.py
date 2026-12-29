@@ -9,7 +9,7 @@ but any model and switches.
 
 Per episode (paired across models by body, type and seed): ok (the drill's success), strokes, landed, close (strokes
 whose wind-up started with the pelvises under --close m apart), close_landed, close_swing (of those, picked as the
-swing), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
+swing), close_swing_landed, rows (every stroke's [gap, stroke, landed]), stall, loss. The switches are the environment's ($SUMO_*), as the A/B queue sets them per row; the pick is
 read with the gap rule off, so it says what the policy did whatever the switch."""
 import argparse
 import json
@@ -77,6 +77,8 @@ def _body(a):
                     "strokes": len(rows), "landed": sum(x[2] for x in rows),
                     "close": len(near), "close_landed": sum(x[2] for x in near),
                     "close_swing": sum(x[1] == "swing" for x in near),
+                    "close_swing_landed": sum(x[1] == "swing" and x[2] for x in near),
+                    "rows": [[round(g, 3), k, bool(l)] for g, k, l in rows],
                     "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss")))})
     return out
 
@@ -100,9 +102,13 @@ def main():
     tot = lambda k: sum(e[k] for e in eps)
     summary = {"ok": round(tot("ok") / max(len(eps), 1), 4), "strokes": tot("strokes"), "landed": tot("landed"),
                "close": tot("close"), "close_landed": tot("close_landed"), "close_swing": tot("close_swing"),
+               "close_swing_landed": tot("close_swing_landed"),
                "land_rate": round(tot("landed") / max(tot("strokes"), 1), 4),
                "close_rate": round(tot("close_landed") / max(tot("close"), 1), 4),
-               "close_swing_share": round(tot("close_swing") / max(tot("close"), 1), 4)}
+               "close_swing_share": round(tot("close_swing") / max(tot("close"), 1), 4),
+               "close_swing_rate": round(tot("close_swing_landed") / max(tot("close_swing"), 1), 4),
+               "close_jab_rate": round((tot("close_landed") - tot("close_swing_landed"))
+                                       / max(tot("close") - tot("close_swing"), 1), 4)}
     os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
     with open(a.json, "w", encoding="utf-8") as f:
         json.dump({"model": a.model, "n": a.n, "close": a.close, "summary": summary, "episodes": eps}, f, indent=1)
