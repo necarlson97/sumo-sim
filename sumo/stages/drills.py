@@ -429,7 +429,7 @@ class Drills(ShikiriStart, OpponentStage):
     hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
     hiki_down = 0.4 if _pull_hiki else 0.0          # m
     pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
-    # the wrist reach (`_wrist_prior`, yank_types; probes only for now, 2026-12-29: with $SUMO_WRAP_GRIP a hand
+    # the wrist reach (`_wrist_prior`, yank_types; probes only for now, 2026-12-29: a hand
     # closed round their wrist holds ~900 N, not the chest's 180): until a hand holds them, the hands go to their
     # wrists (1: each to the one facing it; 2: both to the wrist on the pull's side, `_pull_side`), closed, held to
     # their forearms, then the yank as usual. 0 off.

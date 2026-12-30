@@ -148,7 +148,9 @@ class GripConfig:
     # Flesh: no wrap, so the hold is friction. Squeeze (~500 N for a strong grip)
     #   times the friction of sweaty skin (mu ~0.3-0.4) gives ~150-200 N.
     max_force_flesh: float = 180.0
-    # Wrap (behind $SUMO_WRAP_GRIP, Wrestler._wrap_option): fingers closing round a limb thin enough to
+    # Wrap (Wrestler._wrap_option; baked 2026-12-30 from trial wrap_grip: unhelped pull + pull_still +0.087
+    #   +- 0.023 over the rollback point, 42 seeds gained vs 14 lost of 320, p 0.0002; no harm pooled or on
+    #   drills_advanced): fingers closing round a limb thin enough to
     #   encircle (a wrist, an ankle) hold as a hook does, not by friction. At the hand, the limb's local
     #   radius over the hand collider's radius: up to `wrap_full` the full `max_force_wrap` (a big hand's
     #   thumb meets its fingers round ~20-24 cm, a 3.2-3.8 cm radius: ~0.65 of the 5.6 cm hand ball), fading

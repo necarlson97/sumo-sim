@@ -570,7 +570,6 @@ def main():
     ap.add_argument("--placements", action="store_true",
                     help="the hands first moved to B's belt, a wrist or over their back (a hook), then plans from there")
     ap.add_argument("--place", default="none", choices=("none", "belt", "wrist", "hook"), help="--search's placement")
-    ap.add_argument("--wrap", type=int, default=1, help="$SUMO_WRAP_GRIP for the lab (wrist holds to 900 N)")
     ap.add_argument("--seeds", type=int, default=6)
     ap.add_argument("--seed0", type=int, default=9000)
     ap.add_argument("--gens", type=int, default=14)
@@ -589,7 +588,6 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "runs", "probe", "pull_yank", "eased"))
     a = ap.parse_args()
     import multiprocessing as mp
-    os.environ["SUMO_WRAP_GRIP"] = str(a.wrap)       # (before the workers import sumo)
     os.makedirs(a.out, exist_ok=True)
     seeds = list(range(a.seed0, a.seed0 + a.seeds))
     check = list(range(a.seed0 + 500, a.seed0 + 500 + a.check))
@@ -617,7 +615,7 @@ def main():
             say(f"  {name:18s} " + _summary(rows))
         return res, notes
 
-    say(f"--- {time.strftime('%Y-%m-%d %H:%M')}  wrap grip {a.wrap}, moment {a.moment} (hold {a.hold} s), ease {a.ease} s, settle {a.settle} s, B after: {a.b_after}, model {a.model}")
+    say(f"--- {time.strftime('%Y-%m-%d %H:%M')}  moment {a.moment} (hold {a.hold} s), ease {a.ease} s, settle {a.settle} s, B after: {a.b_after}, model {a.model}")
     out = {}
     if a.plans or a.placements:
         if a.placements:

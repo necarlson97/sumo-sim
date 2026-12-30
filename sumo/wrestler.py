@@ -42,9 +42,6 @@ from .mathutil import clamp, clip, norm
 from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
-# Wrap holds (2026-12-29, GripConfig.max_force_wrap, Wrestler._wrap_option): a hand closing round a limb thin enough
-# to encircle (wrist, ankle) holds up to 900 N, not flesh's 180 N of friction. Off when unset.
-WRAP_GRIP = os.environ.get("SUMO_WRAP_GRIP", "") not in ("", "0")
 # Trial trunk_brace (2026-12-29, docs/body_pipeline.md "The trunk's effort"): the trunk's bending joints (lumbar and
 # thoracic flex / lat; not the twist or the neck) driven at the greatest of the head's and the hands' efforts, not the
 # head's alone: the arms working brace the trunk they ride on. The policy kept the head's effort low (the steady-head
@@ -1210,7 +1207,7 @@ class Wrestler:
                 g.force[:] = 0.0
                 if cmd > cfg.engage_threshold and g.cooldown <= 0.0:
                     # prefer the strongest hold among the things this hand touches
-                    options = [self._wrap_option(d, h, x, grippable[x]) if WRAP_GRIP else grippable[x]
+                    options = [self._wrap_option(d, h, x, grippable[x])
                                for x in touching[h] if x in grippable and (allow is None or x in allow)]
                     if options:
                         self.latch(d, h, max(options, key=lambda o: o[1]))
@@ -1256,7 +1253,7 @@ class Wrestler:
         self._grip_fatigue(dt)
 
     def _wrap_option(self, d: mujoco.MjData, h: int, x: int, option: tuple) -> tuple:
-        """`option` (a flesh `grippable` entry for the opponent's geom x) as a wrap ($SUMO_WRAP_GRIP): its
+        """`option` (a flesh `grippable` entry for the opponent's geom x) as a wrap: its
         force and reach raised toward GripConfig.max_force_wrap / reach_mawashi by how far round the limb hand
         h's fingers close (the limb's radius at the hand over the hand ball's: full by `wrap_full`, none from
         `wrap_none`). Capsules and tapered cones only (a cone's radius where the hand projects on its axis);
