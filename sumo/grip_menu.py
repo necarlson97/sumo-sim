@@ -11,13 +11,13 @@ Grips (B's facing f, its parts' capsules: mawashi, abdomen, chest lateral; head 
   hug          both arms round the trunk at the belly, the hands behind it (round the sides first)
   hook_head    both hands behind the head / neck (up beside the head first)
   hook_chest   both hands on the shoulder blades (round the chest's sides first, under or over B's arms)
-  hook_pelvis  both hands behind the hips on the belt, open: pressing, not gripping (round the sides first)
+  hook_pelvis  both hands on the rearmost of the belt, gripping (round the sides first; belt_lift holds its back sides)
 
 A wrapping grip's path ends coming in across B's back toward the middle (`_back`), so the hand hooks.
 
 Every grip is two slots (a hand each); `slots(env, grip)` gives each slot's path, waypoints then the spot, in world
-coordinates now (they follow B). `hand_ok(env, grip, h, on)` says whether hand h is on its grip's region now. A hook or
-hug hand that touches its region may grip too (`GRIPS[g]["grip"]`: "close" on the region, "open" never)."""
+coordinates now (they follow B). `hand_ok(env, grip, h, on)` says whether hand h is on its grip's region now. Every grip closes its hands at its path's last point (for the wrapping ones the innermost, in across B's back: the
+user, 2026-12-30, "the hooks should grip once they are at the periapsis"), on touching its region."""
 import numpy as np
 
 UP = np.array([0.0, 0.0, 1.0])
@@ -31,7 +31,7 @@ GRIPS = {
     "hug": dict(parts=("abdomen", "chest", "mawashi", "upper_arm"), behind=("abdomen", 0.3), grip="close"),
     "hook_head": dict(parts=("head", "chest"), behind=("head", 0.2), above="chest", grip="close"),
     "hook_chest": dict(parts=("chest", "upper_arm", "head"), behind=("chest", 0.2), grip="close"),
-    "hook_pelvis": dict(parts=("mawashi", "abdomen", "thigh"), behind=("mawashi", 0.3), grip="open"),
+    "hook_pelvis": dict(parts=("mawashi",), behind=("mawashi", 0.6), grip="close"),
 }
 NAMES = tuple(GRIPS)
 
@@ -87,7 +87,7 @@ def slots(env, grip: str, arm: str | None = None) -> list:
             out.append([_round(c, s * s_, h, r + hr + 0.05, f, 0.0),
                         _round(c, s * s_, h, r + hr, f, 20.0),
                         _round(c, s * s_, h, r + hr - PRESS, f, 40.0) + low,
-                        _back(c, s * s_, 0.3 * h, r + hr - PRESS, f) + low])
+                        _back(c, s * s_, (0.05 if grip == "hook_pelvis" else 0.3) * h, r + hr - PRESS, f) + low])
     elif grip == "wrists_each":
         for side in "lr":
             c, hb, r = _forearm(env, side)
