@@ -32,7 +32,7 @@ A spec (JSON; paths relative to the spec's folder):
      "next": "phase2.json",                 # behaviour only: queued right after this one on a pass
      "probation": {"chunks": 4, "decide": "probation.py", "evals": [...]},    # cost only: phase 3
      "stage": "run",                        # optional: fail rather than run on another rung
-     "stop": "chunk" | "now"}               # wait for the ladder's chunk to end (default) or not
+     "stop": "chunk" | "now"}               # wait for the chunk's end (default; a trial: its next save) or not
 
 A trial ("phase": "live": switches, evals, optional probes, "probation") may also say what it touches:
      "touches": ["strike"]                  # areas: an episode type, a reward term, "body", ...
@@ -320,6 +320,50 @@ def relaunch_ladder(tries: int = 3, settle: int = 90) -> bool:
         say(f"ladder relaunch try {k} (pid {pid}) not running after {settle} s; output exists: {os.path.exists(out)}")
     note(f"the A/B queue could not relaunch the ladder after {tries} tries: start it by hand (runs\\probe\\open\\ladder_switches.ps1)")
     return False
+
+
+AT_SAVE_MARK = "ab_queue: a trial starts at this save"
+
+
+def stop_at_save(run: str, why: str, dry=False) -> bool:
+    """Stop the ladder at its next checkpoint save (every 500k steps, ~15-20 min) rather than at the chunk's end
+    (up to ~3.2 h): pause it (ladder_paused) and ask its train.py to stop after the save (restart_at_save), wait
+    for the ladder to sit waiting on the pause (ladder.log `train <stage>: waiting for runs/ab_queue/ladder_paused`:
+    the rest of that chunk, or the next chunk if this one ended first), then stop it and lift the pause. No steps
+    are lost; the relaunched ladder starts a fresh chunk from latest.zip. (2026-12-30: trials' effects show within
+    a chunk, docs/trials.md "How long a window", so the wait for a chunk's end was most of a trial's turnaround.)
+    A pause someone else set is theirs: then this waits for the chunk's end as before. True if it was running."""
+    if not ladder_pids() and not train_pids(run):
+        return False
+    if os.path.exists(PAUSE):
+        say(f"ladder_paused is already set ({open(PAUSE).read().strip()}): stopping after the chunk instead")
+        return stop_ladder(run, "chunk", dry)
+    if dry:
+        say("[dry] would stop the ladder at its next checkpoint save")
+        return True
+    t0 = now()
+    with open(PAUSE, "w") as f:
+        f.write(AT_SAVE_MARK + "\n")
+    restart_at_save(why)
+    say(f"waiting for the ladder ({run}) to stop at its next save")
+    try:
+        while True:
+            if not ladder_pids():        # (died or stopped by hand meanwhile)
+                break
+            waiting = False
+            with open(LADDER_LOG, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line[:19] >= t0 and "waiting for runs/ab_queue/ladder_paused" in line:
+                        waiting = True
+            if waiting and not train_pids(run):
+                break
+            time.sleep(POLL)
+        return stop_ladder(run, "now")
+    finally:
+        if os.path.exists(PAUSE) and open(PAUSE).read().strip() == AT_SAVE_MARK:
+            os.remove(PAUSE)
+        if os.path.exists(RESTART_AT_SAVE):     # (honoured or not, the relaunch starts on the code on disk)
+            os.remove(RESTART_AT_SAVE)
 
 
 def zip_steps(path: str) -> int:
@@ -869,7 +913,8 @@ def run_ab(name: str, dry=False, stop_now=False) -> bool:
 
 
 def run_live(name: str, d: str, spec: dict, line: dict, base: dict, dry=False) -> bool:
-    """A live item (phase "live"): no arms. Its switches go on the ladder after the running chunk, the live run
+    """A live item (phase "live"): no arms. Its switches go on the ladder at its next checkpoint save (stop_at_save;
+    spec "stop": "now" at once), the live run
     copied (no checkpoints / tb) as the rollback point, and it goes straight on probation (soft_belly_live's way,
     2026-12-18, now queued: it waits its turn, so no A/B's arms or probation run on top of it)."""
     run = line["run"]
@@ -879,10 +924,11 @@ def run_live(name: str, d: str, spec: dict, line: dict, base: dict, dry=False) -
     if dry:
         say(f"[dry] live {name}: {spec.get('question', '')}")
         say(f"[dry] switches {base} -> {after}; probation {spec['probation']['chunks']} chunks")
-        stop_ladder(run, "now" if spec.get("stop") == "now" else "chunk", dry=True)
+        (stop_ladder(run, "now", dry=True) if spec.get("stop") == "now" else stop_at_save(run, name, dry=True))
         return False
     set_status(name, state="running", started=now(), run=run, stage=line["stage"], switches=base)
-    stopped = stop_ladder(run, "now" if spec.get("stop") == "now" else "chunk")
+    stopped = (stop_ladder(run, "now") if spec.get("stop") == "now"
+               else stop_at_save(run, f"trial {name} goes on"))
     live = os.path.join(LIVE, run)
     arch = archive_name(run)
     shutil.copytree(live, arch, ignore=shutil.ignore_patterns("checkpoints", "tb"))

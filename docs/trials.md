@@ -60,7 +60,7 @@ Running beside each other, each trial is judged under today's switches with only
 row, so the other's switch is on in both rows alike; the harm guard still sees the other's effect on the stages they
 share, which is why anything that might show there belongs in `touches`. A trial rolled back (HARMED) discards the
 chunks every other open trial trained since it went on, so their windows start again; one that went on after it gets
-the restored policy as its rollback point. Trials start one at a time, each after the running chunk ends.
+the restored policy as its rollback point. Trials start one at a time, each at the ladder's next checkpoint save (every 500k steps, ~15-20 min; `ab_queue.stop_at_save`: the ladder paused, its train.py stopped just after the save, the switches put on and the ladder relaunched on a fresh chunk, no steps lost), not after the running chunk ends (up to ~3.2 h; still the way when someone else holds `ladder_paused`). The window counts whole chunks from that relaunch.
 
 The live viewer's training card shows each open trial on the run (`train_info.trial_bars`): its touches as chips, a butter
 bar over its window and judging, the verdict's ETA and how many trials are queued (the list, and whom each waits for, in
