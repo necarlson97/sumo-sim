@@ -19,8 +19,9 @@ Per eval body (the gate's, as pull_probe.py), per posture (pull_posture's own / 
         within WP_NEAR or after WP_T), the grip closing on the last stretch when on the grip's region (`hand_ok`) or
         near its spot (hook_pelvis open: pressing only); A leaning in and sinking for the deep grips (LEAN_IN)
 
-The policy keeps everything the script doesn't (legs, trunk). Placed: both hands on the grip's region (contact or hold,
-`grip_menu.hand_ok`: its parts, behind the named part where it asks) for PLACED_S s, within --reach s. Once placed, the
+The policy keeps everything the script doesn't (legs, trunk). Placed: both hands at their path's last point (in across B's back, for the wrapping grips) and on the grip's
+region (contact or hold, `grip_menu.hand_ok`: its parts, behind the named part where it asks) for PLACED_S s, within
+--reach s. Once placed, the
 test pull (pull_yank_lab's whole-body yank, its first lab's best without the catch step): over PULL_RISE s each hand's
 target drawn PULL_IN m along B's facing and PULL_DOWN m down from its spot, the head PULL_LEAN m back and the hips
 PULL_SINK m lower, full effort, held to the end. Measured per play: placed and when; over --hold s the time both hands
@@ -67,6 +68,9 @@ GRIP_NEAR = 0.06       # m: a hand's grip closes this near its spot (or on its r
 PLACED_S = 0.2         # s both on the grip before the test pull
 # the test pull: pull_yank_lab's FIRST plan without its catch step (its whole-body yank, ~780 N median from a belt hold)
 PULL_IN, PULL_DOWN, PULL_SINK, PULL_LEAN, PULL_RISE = 0.39, 0.41, 0.3, 0.35, 0.18
+# the test pull's downward part per grip (m; else PULL_DOWN): a hand hooked behind the hips or round the belly is
+# dragged off the bottom by a downward pull (runs/reach_lab/grips_in2 hook_pelvis sheet), so those pull in only
+PULL_DOWN_BY = {"belt_lift": 0.0, "hook_pelvis": 0.0}      # (the hug pulled 5x more with it: kept)
 AFTER = 1.0            # s watched after the hold
 
 
@@ -253,7 +257,7 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
                 last = wi[h] == len(path) - 1
                 if t_placed is not None:   # the test pull: drawn along B's facing and down from the spot
                     k = min(1.0, (env.t - t_placed) / PULL_RISE)
-                    spot = spot + k * (PULL_IN * gm.fwd(env) - np.array([0.0, 0.0, PULL_DOWN]))
+                    spot = spot + k * (PULL_IN * gm.fwd(env) - np.array([0.0, 0.0, PULL_DOWN_BY.get(plan, PULL_DOWN)]))
                 _target(A, d, a, h, spot)
                 a[A_EFFORT.start + h] = 1.0
                 g = A.grips[h]
@@ -288,7 +292,8 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
         if grip is not None and t_placed is None:
             if a_down is not None or b_down is not None:
                 break                   # (someone went down while reaching: not placed, no miss)
-            t_on = (t_on if t_on is not None else env.t) if all(oks) else None
+            at_end = all(wi[h] == len(paths[pair[h]]) - 1 for h in range(2))     # (come in across the back first)
+            t_on = (t_on if t_on is not None else env.t) if all(oks) and at_end else None
             if t_on is not None and env.t >= t_on + PLACED_S:
                 t_placed = env.t
                 env._lab_a_at = None
@@ -453,7 +458,7 @@ def main():
                          "targets set in full; rung: pull's dummies")
     ap.add_argument("--gap", type=float, default=0.8, help="m pelvis to pelvis: A in reach")
     ap.add_argument("--hold", type=float, default=1.5, help="s the hold is watched (the test pull)")
-    ap.add_argument("--reach", type=float, default=3.0, help="s a plan gets to place both hands")
+    ap.add_argument("--reach", type=float, default=4.0, help="s a plan gets to place both hands")
     ap.add_argument("--firm-s", type=float, default=0.7)
     ap.add_argument("--firm-w", type=float, default=0.1)
     ap.add_argument("--model", default=os.path.join(ROOT, "runs", "probe", "pull_yank", "policy_1229", "latest.zip"))

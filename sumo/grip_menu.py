@@ -13,6 +13,8 @@ Grips (B's facing f, its parts' capsules: mawashi, abdomen, chest lateral; head 
   hook_chest   both hands on the shoulder blades (round the chest's sides first, under or over B's arms)
   hook_pelvis  both hands behind the hips on the belt, open: pressing, not gripping (round the sides first)
 
+A wrapping grip's path ends coming in across B's back toward the middle (`_back`), so the hand hooks.
+
 Every grip is two slots (a hand each); `slots(env, grip)` gives each slot's path, waypoints then the spot, in world
 coordinates now (they follow B). `hand_ok(env, grip, h, on)` says whether hand h is on its grip's region now. A hook or
 hug hand that touches its region may grip too (`GRIPS[g]["grip"]`: "close" on the region, "open" never)."""
@@ -81,10 +83,11 @@ def slots(env, grip: str, arm: str | None = None) -> list:
             if grip == "belt_any":
                 out.append([c + s * (0.85 * h + r) * ax])
                 continue
-            low = -0.4 * r * UP if grip == "hook_pelvis" else 0.0 * UP
+            low = 0.0 * UP      # (lower, the hands hung under the belt's back edge touching nothing)
             out.append([_round(c, s * s_, h, r + hr + 0.05, f, 0.0),
                         _round(c, s * s_, h, r + hr, f, 20.0),
-                        _round(c, s * s_, h, r + hr - PRESS, f, 40.0) + low])
+                        _round(c, s * s_, h, r + hr - PRESS, f, 40.0) + low,
+                        _back(c, s * s_, 0.3 * h, r + hr - PRESS, f) + low])
     elif grip == "wrists_each":
         for side in "lr":
             c, hb, r = _forearm(env, side)
@@ -107,7 +110,8 @@ def slots(env, grip: str, arm: str | None = None) -> list:
         for s in (1.0, -1.0):
             out.append([_round(c, s * s_, h, r + hr + 0.05, f, 0.0),
                         _round(c, s * s_, h, r + hr, f, 20.0),
-                        _round(c, s * s_, h, r + hr - PRESS, f, 40.0)])
+                        _round(c, s * s_, h, r + hr - PRESS, f, 40.0),
+                        _back(c, s * s_, 0.2 * h, r + hr - PRESS, f)])
     elif grip == "hook_head":
         c, ax, r, h = _cap(env, "chest")
         s_ = _lat(ax)
@@ -117,7 +121,8 @@ def slots(env, grip: str, arm: str | None = None) -> list:
             out.append([c + s * 0.7 * h * s_ + (r + hr + 0.12) * f + 0.5 * r * UP,      # (up in front of the shoulder first)
                         _round(hc, s * s_, 0.0, rh + hr + 0.05, f, 0.0) + 0.03 * UP,
                         _round(hc, s * s_, 0.0, rh + hr, f, 25.0),
-                        _round(hc, s * s_, 0.0, rh + hr - PRESS, f, 50.0) - 0.3 * rh * UP])
+                        _round(hc, s * s_, 0.0, rh + hr - PRESS, f, 50.0) - 0.3 * rh * UP,
+                        _back(hc, s * s_, 0.25 * rh, rh + hr - PRESS, f) - 0.5 * rh * UP])
     elif grip == "hook_chest":
         c, ax, r, h = _cap(env, "chest")
         s_ = _lat(ax)
@@ -125,7 +130,8 @@ def slots(env, grip: str, arm: str | None = None) -> list:
             out.append([c + s * 0.8 * h * s_ + (r + hr + 0.12) * f,               # shoulder's top was out of reach;
                         _round(c, s * s_, h, r + hr + 0.05, f, 0.0),          # up in front of the chest first)
                         _round(c, s * s_, h, r + hr, f, 20.0),
-                        _round(c, s * s_, 0.8 * h, r + hr - PRESS, f, 45.0)])
+                        _round(c, s * s_, 0.8 * h, r + hr - PRESS, f, 45.0),
+                        _back(c, s * s_, 0.35 * h, r + hr - PRESS, f)])
     else:
         raise ValueError(grip)
     return [[np.asarray(p, float) for p in path] for path in out]
@@ -136,6 +142,13 @@ def _round(c, side, h, rr, f, deg):
     h), `deg` degrees round from straight out at the side toward B's back (-f)."""
     a = np.radians(deg)
     return c + h * side + rr * (np.cos(a) * side - np.sin(a) * f)
+
+
+def _back(c, side, along, rr, f):
+    """A point on B's back: `along` m from the centre c toward `side`, `rr` behind it (against -f). A wrapping grip's
+    last point (the user, 2026-12-30): once round the corner the hand comes in across the back toward the middle, so
+    the pull drags B in rather than the hand sliding back out past B's side the way it went round."""
+    return c + along * side - rr * f
 
 
 def _part(env, on) -> str | None:
