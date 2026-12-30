@@ -718,6 +718,13 @@ fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-
 (`--record-seeds N --record-levels 1 --out DIR`: N seeds each, named `..._sNNN_pass|fail.json`, meta
 "success" the rule's verdict, for the replay grid's PASS / FAIL), `--show move:A:B`.
 
+The reach lab (`scripts/reach_lab.py`, no scene: its replays go in the replay grid) checks pull's holds before any reach
+episode types: per eval body, pull / pull_still and the dummy's postures (`$SUMO_PULL_POSTURE`'s, forced), the live policy
+plays to the moment A is in reach (`--gap`), then from that snapshot scripted hands go for the belt, the wrists or a hook
+over the shoulders (`pull_place.menu_spots`; the grip closes on the class anywhere), the policy keeping the legs, then a
+whole-body test pull; per plan placed, time on the class, the pull it carried (along B's facing plus down), A / B down,
+and a FIRM count (`--firm-s`, `--firm-w`). `--record N` writes `<out>/replays/`.
+
 The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
 help (`Drills.thrust_*`, `strike_walk`, `hh_dist`) with the help forced on, on the eval bodies,
 the same seeds per setting: `--search [--set S]
