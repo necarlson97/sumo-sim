@@ -1,38 +1,42 @@
-"""The reach lab (no training): can A win each of pull's holds (belt, wrist, hook) against each of the dummy's postures,
-on its feet and at full strength, and does the hold carry a pull? The feasibility check before reach episode types
-(docs/strategies.md, memory "pull arm-help reaches"; the user, 2026-12-30: types picked by the situation, inside
-drills_advanced, a hook judged by its contact force).
+"""The reach lab (no training): can A take each grip of the grip menu (sumo/grip_menu.py: belt anywhere, belt behind the
+hips, a hand on each wrist, both on one wrist, a hug round the belly, hooks behind the head, on the shoulder blades and
+behind the hips) against each dummy posture, and what pull does each carry while A keeps its balance? The scripted
+grips are the feasibility check, the help and the calibration for a grip rung (the user, 2026-12-30: cue a grip, teach
+letting go and regrabbing, pay the most pull a grip can exert).
 
-Per eval body (the gate's, as pull_probe.py), per type (pull, pull_still), per posture (pull_posture's own / arms_up /
-lean / upright, forced on the stage, full strength, no give), per seed: the live policy plays the episode until A comes
-into reach (pelvises `--gap` m apart: in reach without a step), then a snapshot. From it each plan plays `--hold` s and a second more:
+Per eval body (the gate's, as pull_probe.py), per posture (pull_posture's own / arms_up / lean / upright, and the lab's
+"reach": both hands far forward at the belly), per seed, per plan:
 
-  own        the policy alone (where its hands go now)
-  belt       both hands to the belt's sides (pull_place.menu_spots), grip closing within 6 cm of it or on
-             touching the belt anywhere
-  wrist      both hands to B's wrists (the forearms' outsides near the hands), grip as belt's
-  hook       both hands over the shoulders' tops (a little behind), grip open: contact alone
-  hook_grip  the same, grip as belt's
+  start stand (default)  A and B face to face, each grip's GAP m between the trunks' fronts; B takes its posture over
+                         SETTLE s (A the policy), A's pelvis held where it stood (`_hold_a`, until placed; --free-a off)
+  start moment           the live policy plays until A is within --gap of B, then a snapshot every plan plays from
+  dummy stone (default)  B's pose held, hands open, braced upright and anchored (`_stone`: drills' brace and anchor)
+  dummy statue           lift's statue with its legs (arms held, the rest the standing dummy): falls under A's reach often
+  dummy rung             pull's dummies (the runner or the leaner) in the posture
 
-A scripted plan drives the hands (targets, effort, grip); the policy does everything else, legs included (with
-`--walk` A also walks in to its placement's distance, CLOSE, on the scripted gait: that tipped A over backwards under
-the pull_still policy's lean-back, and the human body doesn't stand on the gait alone). Hands are paired to the two spots by distance, and a hold on the
-wrong class is let go. Placed: both hands on the plan's class (pull_place.classify) for 0.2 s, within `--reach` s.
-Once placed, the test pull (pull_yank_lab's whole-body yank, its
-first lab's best without the catch step): over 0.18 s each hand's target drawn `PULL_IN` m along B's facing and
-`PULL_DOWN` m down from its spot, the head `PULL_LEAN` m back and the hips `PULL_SINK` m lower, full effort, held to
-the end. Measured per play: placed and when; over the hold, the time each hand was
-on the class (both, either), the longest unbroken run with both, the hands' pull on B while on it (pull_place.pull_of:
-along B's facing plus down; mean and best 0.3 s, N and in A's weights); A down or out (by when), B down or out.
+  own   the policy alone (where its hands go now)
+  GRIP  each of grip_menu.NAMES: the hands driven along the grip's path (waypoints round B, `slots`; a waypoint passed
+        within WP_NEAR or after WP_T), the grip closing on the last stretch when on the grip's region (`hand_ok`) or
+        near its spot (hook_pelvis open: pressing only); A leaning in and sinking for the deep grips (LEAN_IN)
 
-FIRM (a candidate for the reach types' pass, printed with the counts it gives): placed, both hands on for >= `--firm-s`
-s unbroken, a mean pull while on of at least `--firm-w` x A's weight, A up to the end.
+The policy keeps everything the script doesn't (legs, trunk). Placed: both hands on the grip's region (contact or hold,
+`grip_menu.hand_ok`: its parts, behind the named part where it asks) for PLACED_S s, within --reach s. Once placed, the
+test pull (pull_yank_lab's whole-body yank, its first lab's best without the catch step): over PULL_RISE s each hand's
+target drawn PULL_IN m along B's facing and PULL_DOWN m down from its spot, the head PULL_LEAN m back and the hips
+PULL_SINK m lower, full effort, held to the end. Measured per play: placed and when; over --hold s the time both hands
+were on the grip, the longest unbroken run, the hands' pull on B while on it (pull_place.pull_of: along B's facing plus
+down; mean and best 0.3 s, N and in A's weights) and the same counted only while balanced (A's own XCoM inside A's own
+feet, recover.xcom_k <= 0: A would stay up were B to let go; a hang off the stone scores nothing); A down, B down.
 
-    .venv\\Scripts\\python.exe scripts\\reach_lab.py [--n 3] [--types pull,pull_still] [--postures own,arms_up,lean,upright]
-        [--plans own,belt,wrist,hook,hook_grip] [--model ZIP] [--procs 5] [--record N] [--out runs\\reach_lab\\NAME]
+FIRM (a candidate pass): placed, both on >= --firm-s s unbroken, a balanced mean pull of at least --firm-w x A's
+weight, A up to the end.
 
-`--record N` writes each body's first N seeds' plays as replays (`<out>/replays/<posture>_<plan>_<body>_<type>_<seed>
-_<firm|placed|missed>.json`, meta "note"), for the replay grid (`--match=*_wrist_*.json`, ...)."""
+    .venv\\Scripts\\python.exe scripts\\reach_lab.py [--n 2] [--types pull] [--postures own,arms_up,lean,upright,reach]
+        [--plans own,belt_any,...] [--start stand|moment] [--dummy stone|statue|rung] [--free-a] [--model ZIP]
+        [--procs 5] [--record N] [--out runs\\reach_lab\\NAME]
+
+`--record N` writes each body's first N seeds' plays as replays (`<out>/replays/<plan>_<posture>_<body>_<type>_<seed>
+_<firm|placed|missed>.json`, meta "note"), for the replay grid (`--match=hug_*.json`, ...)."""
 import argparse
 import json
 import os
@@ -43,13 +47,24 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-POSTURES = ("own", "arms_up", "lean", "upright")
-PLANS = ("own", "belt", "wrist", "hook", "hook_grip")
-CLASS = {"belt": "belt", "wrist": "wrist", "hook": "hook", "hook_grip": "hook"}
-SPOTS = {"belt": (0, 1), "wrist": (2, 3), "hook": (4, 5), "hook_grip": (4, 5)}     # pull_place.menu_spots rows
-CLOSE = {"belt": 0.55, "wrist": 0.8, "hook": 0.5, "hook_grip": 0.5}                 # m pelvis to pelvis A walks in to
-GRIP_NEAR = 0.06       # m: a hand's grip closes this near its spot (or holding the class)
-PLACED_S = 0.2         # s both on the class before the test pull
+sys.path.insert(0, ROOT)
+from sumo.grip_menu import NAMES as GRIP_NAMES  # noqa: E402
+
+POSTURES = ("own", "arms_up", "lean", "upright", "reach")
+# "reach" (the lab's, 2026-12-30, the user: a dummy reaching forward makes the wrist easier): both hands far forward
+# at the belly's height
+REACH_DIMS = {0: 1.0, 1: -0.2, 2: 0.35, 3: 1.0, 4: -0.2, 5: 0.35}
+GAP = {"belt_any": 0.15, "belt_lift": 0.05, "wrists_each": 0.35, "wrist_two": 0.35, "hug": 0.03, "hook_head": 0.12,
+       "hook_chest": 0.08, "hook_pelvis": 0.05, "own": 0.15}   # m between the trunks' fronts (the stand start)
+# A's posture while reaching (the deep grips): (pelvis pitch action, forward; hips lowered, m). The spots behind B sit
+# 0.73-0.9 m from the shoulder against a 0.68 m arm (median on median): the chest leans in and the hips sink
+LEAN_IN = {"belt_lift": (0.6, 0.15), "hook_pelvis": (0.6, 0.15), "hug": (0.5, 0.1), "hook_chest": (0.0, -0.05),
+           "hook_head": (0.0, -0.1)}
+SETTLE = 0.4           # s B taking its posture (A the policy) before the reach (the stand start)
+WP_NEAR = 0.07         # m: a hand moves on to its next waypoint this near it
+WP_T = 0.6             # s: or after this long at one
+GRIP_NEAR = 0.06       # m: a hand's grip closes this near its spot (or on its region)
+PLACED_S = 0.2         # s both on the grip before the test pull
 # the test pull: pull_yank_lab's FIRST plan without its catch step (its whole-body yank, ~780 N median from a belt hold)
 PULL_IN, PULL_DOWN, PULL_SINK, PULL_LEAN, PULL_RISE = 0.39, 0.41, 0.3, 0.35, 0.18
 AFTER = 1.0            # s watched after the hold
@@ -86,58 +101,177 @@ def _moment(env, pol, gap_at):
     return None, "never in reach"
 
 
-def _play(env, pol, plan, a_hold, reach_s, walk=False):
-    """One plan from the restored moment: its measures."""
+def _stand(env, gap):
+    """The stand start: A and B moved face to face along the line between them, `gap` m between their trunks' fronts,
+    standing (`DrillsAll._front`)."""
+    import mujoco
+    from sumo.stages.drills import DrillsAll
+    A, B, d, m = env.me, env.opp, env.data, env.model
+    pa, pb = d.xpos[A.b["pelvis"]][:2].copy(), d.xpos[B.b["pelvis"]][:2].copy()
+    u = pb - pa
+    u /= max(float(np.linalg.norm(u)), 1e-6)
+    mid = 0.5 * (pa + pb)
+    yaw = float(np.arctan2(u[1], u[0]))
+
+    def place(sep):
+        A.set_pose(d, xy=mid - 0.5 * sep * u, yaw=yaw)
+        B.set_pose(d, xy=mid + 0.5 * sep * u, yaw=yaw + np.pi)
+        mujoco.mj_forward(m, d)
+        mujoco.mj_subtreeVel(m, d)
+
+    place(1.5)
+    place(DrillsAll._front(env, A, u) + DrillsAll._front(env, B, -u) + gap)
+
+
+def _statue(st, posture):
+    """B as lift's statue with its legs (`DrillsAll.opponent_action`, `lift_legs`): its arms held where they were, hands
+    open, never grabbing back; everything else the drills' standing dummy (stand_perturbed's policy, standing still facing
+    A), so B stands its ground and catches itself with its own feet. `posture`'s targets set over it in full from the
+    start (lean too: no ramp). (A statue held whole topples in ~2.5 s on the human body, A untouched.)"""
+    from sumo.env import _pad_action
+    from sumo.stages.drills import Drills, DrillsAll
+    from sumo.wrestler import A_GRIP
+
+    def act(env):
+        a = env.opp.hold_action()
+        a[A_GRIP] = -1.0
+        p = _pad_action(super(Drills, st).opponent_action(env))     # (the standing dummy)
+        a = np.where(DrillsAll._arm_dims(), a, p)
+        dims = REACH_DIMS if posture == "reach" else st.POSTURE_DIMS.get(posture) or {}
+        for i, v in dims.items():
+            a[i] = v
+        return a
+    st.opponent_action = act
+
+
+STONE_LEAN = (0.6, 1.2)    # rad: the stone statue's brace full below, none past (`DrillsAll._brace`)
+STONE_CAP = 3.0            # x M g N m: its most righting torque
+STONE_SLACK = 0.03         # m: its anchor's slack (`DrillsAll._anchor`, strike's spring, 4 x M g a metre)
+
+
+def _stone(st, posture):
+    """B as a stone statue: its whole pose held (hands open, `posture`'s arm and trunk targets set in full), braced
+    upright (`DrillsAll._brace`, spread over every body: the lift / strike brace, full level, `STONE_LEAN`,
+    `STONE_CAP`) and anchored where it was placed (`_anchor`, `STONE_SLACK`): it hardly falls or moves, so a grip's
+    pull is measured against a fixed body. A hang off it scores nothing: the lab's pull counts only while A's own XCoM
+    is inside A's own feet ("balanced"). (A pelvis pinned by a stiff spring of its own blew up in contact.)"""
+    from sumo.wrestler import A_GRIP
+
+    def act(env):
+        a = env.opp.hold_action()
+        a[A_GRIP] = -1.0
+        dims = REACH_DIMS if posture == "reach" else st.POSTURE_DIMS.get(posture) or {}
+        for i, v in dims.items():
+            a[i] = v
+        return a
+    st.opponent_action = act
+    st.strike_anchor_slack = STONE_SLACK
+    st._anchor_at = None
+    orig = type(st).perturb.__get__(st)       # (the class's: a stage kept across plays isn't wrapped again and again)
+
+    def perturb(env, dt):
+        orig(env, dt)
+        st._brace(env, level=1.0, lean_range=STONE_LEAN, cap=STONE_CAP, spread=True)
+        st._anchor(env, 1.0)
+        at = getattr(env, "_lab_a_at", None)
+        if at is not None:
+            _hold_a(env, at)
+    st.perturb = perturb
+
+
+def _hold_a(env, at):
+    """A's pelvis held near `at` (world xy) while the hands reach (`--hold-a`): strike's anchor (`DrillsAll._anchor`)
+    on A, past STONE_SLACK, 4 x M g a metre, capped 1.5 M g. The policy's legs back A away from a close start (gap
+    0.85 -> 1.35 m in 1.5 s), so the spots behind B left the arms' reach; let go once the grip is placed."""
+    import mujoco
+    d, m, A = env.data, env.model, env.me
+    pelvis = A.b["pelvis"]
+    off = d.xipos[pelvis][:2] - at
+    dist = float(np.linalg.norm(off))
+    if dist <= STONE_SLACK:
+        return
+    u = off / dist
+    mg = A.body.mass * 9.81
+    v = d.subtree_linvel[pelvis][:2]
+    f = min(4.0 * mg * ((dist - STONE_SLACK) + 0.15 * max(float(v @ u), 0.0)), 1.5 * mg)
+    mujoco.mj_applyFT(m, d, np.array([-u[0] * f, -u[1] * f, 0.0]), np.zeros(3), d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+
+def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
+    """One plan from the start (the stand start's settle first): its measures. `hold_a`: A's pelvis held where it
+    stands (`_hold_a`) through the settle and the reach, until placed."""
+    from sumo import grip_menu as gm
     from sumo import pull_place as pp
-    from sumo.wrestler import A_EFFORT, A_GAIT, A_GRIP, A_HEIGHT, A_TARGETS, HEIGHT_RANGE
+    from sumo.recover import xcom_k
+    from sumo.wrestler import A_EFFORT, A_GRIP, A_HEIGHT, A_PELVIS, HEIGHT_RANGE
     d, A = env.data, env.me
+    env._lab_a_at = d.xipos[A.b["pelvis"]][:2].copy() if hold_a else None
+    while env.t < settle - 1e-9:      # (the policy keeps A: held on its own targets the human body sags and steps back)
+        env.step(np.array(pol(env.observe(0)), float))
     head0 = None
     w_a = float(sum(env.model.body_mass[b] for b in A.body_ids)) * 9.81
-    cls = CLASS.get(plan)
+    grip = plan if plan in gm.GRIPS else None
     t0 = env.t
     pair = None
-    if cls is not None:
-        for g in A.grips[:2]:          # (let go of what the policy held, to reach the spot)
+    arm = gm.reach_arm(env) if grip == "wrist_two" else None
+    if grip is not None:
+        for g in A.grips[:2]:          # (let go of what the policy held)
             g.reset()
-        sp = pp.menu_spots(env)[list(SPOTS[plan])]
+        paths = gm.slots(env, grip, arm)
         hp = [d.site_xpos[A.site["hand_" + s]] for s in "lr"]
-        straight = np.linalg.norm(hp[0] - sp[0]) + np.linalg.norm(hp[1] - sp[1])
-        cross = np.linalg.norm(hp[0] - sp[1]) + np.linalg.norm(hp[1] - sp[0])
-        pair = list(SPOTS[plan]) if straight <= cross else list(SPOTS[plan])[::-1]
-    t_on = None                         # both on the class since
+        straight = np.linalg.norm(hp[0] - paths[0][0]) + np.linalg.norm(hp[1] - paths[1][0])
+        cross = np.linalg.norm(hp[0] - paths[1][0]) + np.linalg.norm(hp[1] - paths[0][0])
+        pair = [0, 1] if straight <= cross else [1, 0]
+    wi, wt = [0, 0], [t0, t0]           # each hand's waypoint, since
+    t_on = None
     t_placed = None
     on_both = on_any = 0.0
     run = best_run = 0.0
-    pulls = []
+    pulls, bals = [], []
     a_down = b_down = None
     classes = {k: 0.0 for k in pp.CLASSES + ("none",)}
     miss = None
-    while env.t < (t_placed if t_placed is not None else t0) + (a_hold + AFTER if cls is None or t_placed is not None
-                                                                   else reach_s + env.dt):
-        if t_placed is None and cls is not None and env.t > t0 + reach_s:
+    bal_t = 0.0
+    while True:
+        if grip is None or t_placed is not None:
+            if env.t >= (t_placed if t_placed is not None else t0) + a_hold + AFTER:
+                break
+        elif env.t > t0 + reach_s:
             break                       # (never placed)
         a = np.array(pol(env.observe(0)), float)
-        if cls is not None:
-            spots = pp.menu_spots(env)[pair]
-            if t_placed is not None:     # the test pull: drawn along B's facing and down from the spot
-                k = min(1.0, (env.t - t_placed) / PULL_RISE)
-                spots = spots + k * (PULL_IN * pp.fwd(env) - np.array([0.0, 0.0, PULL_DOWN]))
-                _target(A, d, a, 4, head0 + k * PULL_LEAN * pp.fwd(env))      # (the head back, along B's facing)
-                a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * PULL_SINK / HEIGHT_RANGE, -1.45, 1.0))
+        if grip is not None:
+            paths = gm.slots(env, grip, arm)
+            spec = gm.GRIPS[grip]
             _, on_now = pp.hand_forces(env)
             for h in range(2):
-                _target(A, d, a, h, spots[h])
+                path = paths[pair[h]]
+                hand = d.site_xpos[A.site["hand_" + "lr"[h]]]
+                if wi[h] < len(path) - 1 and (np.linalg.norm(hand - path[wi[h]]) < WP_NEAR or env.t - wt[h] > WP_T):
+                    wi[h] += 1
+                    wt[h] = env.t
+                spot = path[wi[h]]
+                last = wi[h] == len(path) - 1
+                if t_placed is not None:   # the test pull: drawn along B's facing and down from the spot
+                    k = min(1.0, (env.t - t_placed) / PULL_RISE)
+                    spot = spot + k * (PULL_IN * gm.fwd(env) - np.array([0.0, 0.0, PULL_DOWN]))
+                _target(A, d, a, h, spot)
                 a[A_EFFORT.start + h] = 1.0
-                near = float(np.linalg.norm(d.site_xpos[A.site["hand_" + "lr"[h]]] - pp.menu_spots(env)[pair[h]]))
                 g = A.grips[h]
-                if g.active and g.body in env.opp.body_ids and pp.classify(env, h, ("body", int(g.body))) != cls:
-                    g.reset()           # (a hold on the wrong class: let go)
-                touching = pp.classify(env, h, on_now[h]) == cls      # (on the class anywhere: the belt's front, ...)
-                close = plan != "hook" and (near < GRIP_NEAR or touching or g.active)
+                ok = gm.hand_ok(env, grip, h, on_now[h], arm)
+                if g.active and g.body in env.opp.body_ids and last and not ok and t_placed is None:
+                    g.reset()           # (a hold off the grip's region: let go)
+                close = (spec["grip"] == "close" and last
+                         and (np.linalg.norm(hand - path[-1]) < GRIP_NEAR or ok or g.active))
                 a[A_GRIP.start + h] = 1.0 if close else -1.0
-            if t_placed is None and walk:   # walking in on the scripted gait (the policy's feet back off in pull_still)
-                a[A_GAIT.start:A_GAIT.start + 3] = (float(np.clip(2.0 * (_gap(env) - CLOSE[plan]), -0.5, 1.0)), 0.0, 0.0)
-                a[A_TARGETS.start + 6:A_TARGETS.start + 12] = 0.0
+            if t_placed is None and plan in LEAN_IN:       # (leaning in and sinking to reach round B)
+                lean, sink = LEAN_IN[plan]
+                k = min(1.0, (env.t - t0) / 0.3)
+                a[A_PELVIS] = max(float(a[A_PELVIS]), k * lean)
+                a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * sink / HEIGHT_RANGE, -1.45, 1.0))
+            if t_placed is not None:
+                k = min(1.0, (env.t - t_placed) / PULL_RISE)
+                _target(A, d, a, 4, head0 + k * PULL_LEAN * gm.fwd(env))      # (the head back, along B's facing)
+                a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * PULL_SINK / HEIGHT_RANGE, -1.45, 1.0))
         env.step(a)
         F, on = pp.hand_forces(env)
         c = [pp.classify(env, h, on[h]) for h in (0, 1)]
@@ -147,52 +281,63 @@ def _play(env, pol, plan, a_hold, reach_s, walk=False):
             a_down = round(env.t - t0, 2)
         if b_down is None and _down(env, 1):
             b_down = round(env.t - t0, 2)
-        want = cls if cls is not None else None
-        both = want is not None and c[0] == want and c[1] == want
-        if cls is not None and t_placed is None and (a_down is not None or b_down is not None):
-            break                       # (someone went down while reaching: not placed, no miss)
-        if cls is not None and t_placed is None:
-            t_on = (t_on if t_on is not None else env.t) if both else None
+        if grip is not None:
+            oks = [gm.hand_ok(env, grip, h, on[h], arm) for h in (0, 1)]
+        else:
+            oks = [k in pp.AIMED for k in c]
+        if grip is not None and t_placed is None:
+            if a_down is not None or b_down is not None:
+                break                   # (someone went down while reaching: not placed, no miss)
+            t_on = (t_on if t_on is not None else env.t) if all(oks) else None
             if t_on is not None and env.t >= t_on + PLACED_S:
                 t_placed = env.t
+                env._lab_a_at = None
                 head0 = d.site_xpos[A.site["head"]].copy()
                 miss = None
             if t_placed is None and env.t > t0 + reach_s - env.dt * 1.5:
-                miss = [round(float(np.linalg.norm(d.site_xpos[A.site["hand_" + "lr"[h]]] - pp.menu_spots(env)[pair[h]])), 2)
+                paths = gm.slots(env, grip, arm)
+                miss = [round(float(np.linalg.norm(d.site_xpos[A.site["hand_" + "lr"[h]]] - paths[pair[h]][-1])), 2)
                         for h in range(2)]
             continue
-        # the hold (own: from the moment, judged on wherever its hands are)
         if env.t > (t_placed or t0) + a_hold:
             continue                    # (the watch after the hold: only falls)
-        if cls is None:
-            ok = [k in pp.AIMED for k in c]
-        else:
-            ok = [k == cls for k in c]
-        if all(ok):
+        if all(oks):
             on_both += env.dt
             run += env.dt
             best_run = max(best_run, run)
         else:
             run = 0.0
-        if any(ok):
+        if any(oks):
             on_any += env.dt
         p = pp.pull_of(F, pp.fwd(env), 1.0)
-        pulls.append(float(sum(p[h] for h in range(2) if ok[h])) if a_down is None else 0.0)
-    P = np.array(pulls) if pulls else np.zeros(1)
-    w = min(len(P), max(1, int(round(0.3 / env.dt))))
-    best = float(np.convolve(P, np.ones(w) / w, "valid").max())
+        pull = float(sum(p[h] for h in range(2) if oks[h])) if a_down is None else 0.0
+        bal = xcom_k(env, A) <= 0.0     # (A would stay up were B to let go: its own XCoM inside its own feet)
+        bal_t += env.dt * bal
+        pulls.append(pull)
+        bals.append(pull if bal else 0.0)
+    w = max(1, int(round(0.3 / env.dt)))
+
+    def best_of(x):
+        x = np.array(x) if x else np.zeros(1)
+        return float(np.convolve(x, np.ones(min(w, len(x))) / min(w, len(x)), "valid").max()), float(x.mean())
+    env._lab_a_at = None
+    best, mean = best_of(pulls)
+    bbest, bmean = best_of(bals)
     tot = sum(classes.values()) or 1.0
-    return {"plan": plan, "placed": cls is None or t_placed is not None,
-            "t_place": None if t_placed is None or cls is None else round(t_placed - t0, 2), "miss": miss,
+    return {"plan": plan, "placed": grip is None or t_placed is not None,
+            "t_place": None if t_placed is None or grip is None else round(t_placed - t0, 2), "miss": miss,
             "on_both": round(on_both, 2), "on_any": round(on_any, 2), "run": round(best_run, 2),
-            "pull_mean": round(float(P.mean()), 1), "pull_best": round(best, 1),
-            "pull_mean_w": round(float(P.mean()) / w_a, 3), "pull_best_w": round(best / w_a, 3),
+            "pull_mean": round(mean, 1), "pull_best": round(best, 1),
+            "pull_mean_w": round(mean / w_a, 3), "pull_best_w": round(best / w_a, 3),
+            "bal_mean": round(bmean, 1), "bal_best": round(bbest, 1), "bal_mean_w": round(bmean / w_a, 3),
+            "bal_best_w": round(bbest / w_a, 3), "bal_share": round(bal_t / max(len(pulls) * env.dt, 1e-9), 2),
             "a_down": a_down, "b_down": b_down, "a_weight": round(w_a, 0),
             "classes": {k: round(v / tot, 3) for k, v in classes.items() if v > 0}}
 
 
 def _body(job):
-    b, name, hz, wz, model, n, wrestler, types, postures, plans, gap_at, a_hold, reach_s, rec_n, out, walk = job
+    (b, name, hz, wz, model, n, wrestler, types, postures, plans, gap_at, a_hold, reach_s, rec_n, out, start,
+     dummy, hold_a) = job
     sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
     import sumo  # noqa: F401
     import torch
@@ -202,53 +347,76 @@ def _body(job):
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
     from sumo.replay import export_replay
+    from sumo.stages.drills import Drills
     ladder.WRESTLER = wrestler
+    Drills.POSTURE_DIMS["reach"] = REACH_DIMS          # (this worker only: the lab's posture for the rung dummy)
+    Drills.pull_postures = dict(Drills.pull_postures, reach=0.0)
     pol = FrozenPolicy(model)
     env = SumoEnv("drills_advanced", athletes=[roster.resolve_athlete(wrestler)], record=rec_n > 0)
     tags = roster.load_tags()
     rest = env.athletes[1:]
     rows = []
+
+    def setup(typ, posture, seed, rec):
+        real, shown = roster.random_mods(np.random.default_rng(seed), 1.0, tags, hz, wz)
+        env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
+        env.record = rec
+        for x in env.stages:     # (set_athletes rebuilds the stages: set them each time)
+            x.judging = True
+        st = env.stage
+        st.force_helped = False
+        st.force_type = typ
+        st.pull_posture, st._pull_posture = True, posture
+        if dummy == "statue":
+            _statue(st, posture)
+        elif dummy == "stone":
+            _stone(st, posture)
+        env.reset(seed=seed)
+        if hasattr(st, "_helped"):
+            st._helped = False
+        env.play_on = True
+
+    def save(r, posture, plan, typ, seed):
+        tag = "firm" if _firm(r, 0.7, 0.1) else ("placed" if r["placed"] else "missed")
+        note = (f"{posture} / {plan}: placed {r['t_place']} s, both on {r['on_both']} s (run {r['run']}), pull mean "
+                f"{r['pull_mean']:.0f} N best {r['pull_best']:.0f} N, balanced {r['bal_mean']:.0f} / {r['bal_best']:.0f} "
+                f"N, A down {r['a_down']}, B down {r['b_down']}")
+        os.makedirs(os.path.join(out, "replays"), exist_ok=True)
+        env.end_recording()
+        export_replay(env, env.frames, os.path.join(out, "replays", f"{plan}_{posture}_{name}_{typ}_{seed}_{tag}.json"),
+                      {"note": note, "success": tag == "firm"})
+
     for typ in types:
         for posture in postures:
             for i, seed in enumerate(ladder.eval_seeds(n, b)):
-                real, shown = roster.random_mods(np.random.default_rng(seed), 1.0, tags, hz, wz)
-                env.set_athletes([roster.size_athlete(hz, wz, real, name)] + rest, shown={0: shown})
-                env.record = rec_n > 0 and i < rec_n
-                for x in env.stages:     # (set_athletes rebuilds the stages: set them each time)
-                    x.judging = True
-                st = env.stage
-                st.force_helped = False
-                st.force_type = typ
-                st.pull_posture, st._pull_posture = True, posture
-                env.reset(seed=seed)
-                if hasattr(st, "_helped"):
-                    st._helped = False
-                env.play_on = True
-                snap, why = _moment(env, pol, gap_at)
                 base = {"body": name, "type": typ, "posture": posture, "seed": int(seed)}
+                rec = rec_n > 0 and i < rec_n
+                if start == "stand":
+                    for plan in plans:
+                        setup(typ, posture, seed, rec)
+                        _stand(env, GAP.get(plan, 0.15))
+                        r = base | _play(env, pol, plan, a_hold, reach_s, SETTLE, hold_a and dummy == "stone")
+                        rows.append(r)
+                        if rec:
+                            save(r, posture, plan, typ, seed)
+                    continue
+                setup(typ, posture, seed, rec)
+                snap, why = _moment(env, pol, gap_at)
                 if snap is None:
                     rows.append(base | {"err": why})
                     continue
                 for plan in plans:
                     env.restore(snap)
                     env.play_on = True
-                    r = base | _play(env, pol, plan, a_hold, reach_s, walk)
+                    r = base | _play(env, pol, plan, a_hold, reach_s)
                     rows.append(r)
                     if env.record:
-                        env.end_recording()
-                        tag = "firm" if _firm(r, 0.7, 0.25) else ("placed" if r["placed"] else "missed")
-                        note = (f"{posture} / {plan}: placed {r['t_place']} s, both on {r['on_both']} s (run {r['run']}), "
-                                f"pull mean {r['pull_mean']:.0f} N best {r['pull_best']:.0f} N, A down {r['a_down']}, "
-                                f"B down {r['b_down']}")
-                        os.makedirs(os.path.join(out, "replays"), exist_ok=True)
-                        export_replay(env, env.frames, os.path.join(
-                            out, "replays", f"{posture}_{plan}_{name}_{typ}_{seed}_{tag}.json"),
-                            {"note": note, "success": tag == "firm"})
+                        save(r, posture, plan, typ, seed)
     return rows
 
 
 def _firm(r, firm_s, firm_w) -> bool:
-    return bool(r.get("placed") and r["run"] >= firm_s and r["pull_mean_w"] >= firm_w and r["a_down"] is None)
+    return bool(r.get("placed") and r["run"] >= firm_s and r["bal_mean_w"] >= firm_w and r["a_down"] is None)
 
 
 def _line(rows, firm_s, firm_w):
@@ -260,9 +428,10 @@ def _line(rows, firm_s, firm_w):
     tp = [r["t_place"] for r in pl if r["t_place"] is not None]
     ms = [max(r["miss"]) for r in ok if r.get("miss")]
     return (f"n {len(ok):3d}  placed {len(pl):3d} ({np.median(tp) if tp else float('nan'):.2f} s; missed by p50 "
-            f"{np.median(ms) if ms else float('nan'):.2f} m)  "
-            f"both on p50 {med('on_both', pl):.2f} s, run {med('run', pl):.2f}  "
-            f"pull mean p50 {med('pull_mean', pl):4.0f} N ({med('pull_mean_w', pl):.2f} w), best {med('pull_best', pl):4.0f}  "
+            f"{np.median(ms) if ms else float('nan'):.2f} m)  run p50 {med('run', pl):.2f} s  "
+            f"pull p50 {med('pull_mean', pl):4.0f} N best {med('pull_best', pl):4.0f}  "
+            f"balanced p50 {med('bal_mean', pl):4.0f} N ({med('bal_mean_w', pl):.2f} w) best {med('bal_best', pl):4.0f} "
+            f"({med('bal_best_w', pl):.2f} w), bal {med('bal_share', pl):.2f}  "
             f"A down {sum(r['a_down'] is not None for r in ok):3d}  B down {sum(r['b_down'] is not None for r in ok):3d} "
             f"(lost reaching {sum(not r['placed'] and (r['a_down'] is not None or r['b_down'] is not None) for r in ok)})  "
             f"FIRM {sum(_firm(r, firm_s, firm_w) for r in ok):3d}")
@@ -271,17 +440,22 @@ def _line(rows, firm_s, firm_w):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=3, help="seeds per eval body, type and posture")
-    ap.add_argument("--types", default="pull,pull_still")
+    ap.add_argument("--types", default="pull")
     ap.add_argument("--postures", default=",".join(POSTURES))
-    ap.add_argument("--plans", default=",".join(PLANS))
-    ap.add_argument("--walk", action="store_true",
-                    help="while reaching, A walks in on the scripted gait (feet offsets zeroed, walk command to CLOSE): "
-                         "tipped A over backwards under the pull_still policy's lean-back (2026-12-30)")
+    ap.add_argument("--plans", default="own," + ",".join(GRIP_NAMES))
+    ap.add_argument("--start", default="stand", choices=("stand", "moment"),
+                    help="stand: the pair placed face to face at each grip's GAP, both held SETTLE s; moment: the live "
+                         "policy plays until A is within --gap")
+    ap.add_argument("--free-a", action="store_true",
+                    help="the stand start without A held while reaching (`_hold_a`; stone only): the policy's legs alone")
+    ap.add_argument("--dummy", default="stone", choices=("stone", "statue", "rung"),
+                    help="stone: B's pose held and its pelvis pinned (`_stone`); statue: lift's statue with its legs (arms held, hands open, the rest the standing dummy), its posture's "
+                         "targets set in full; rung: pull's dummies")
     ap.add_argument("--gap", type=float, default=0.8, help="m pelvis to pelvis: A in reach")
     ap.add_argument("--hold", type=float, default=1.5, help="s the hold is watched (the test pull)")
-    ap.add_argument("--reach", type=float, default=2.0, help="s a plan gets to place both hands")
+    ap.add_argument("--reach", type=float, default=3.0, help="s a plan gets to place both hands")
     ap.add_argument("--firm-s", type=float, default=0.7)
-    ap.add_argument("--firm-w", type=float, default=0.25)
+    ap.add_argument("--firm-w", type=float, default=0.1)
     ap.add_argument("--model", default=os.path.join(ROOT, "runs", "probe", "pull_yank", "policy_1229", "latest.zip"))
     ap.add_argument("--wrestler", default=os.environ.get("SUMO_WRESTLER") or "median")
     ap.add_argument("--procs", type=int, default=5)
@@ -294,7 +468,8 @@ def main():
     import multiprocessing as mp
     os.makedirs(a.out, exist_ok=True)
     types, postures, plans = a.types.split(","), a.postures.split(","), a.plans.split(",")
-    jobs = [(b, name, hz, wz, a.model, a.n, a.wrestler, types, postures, plans, a.gap, a.hold, a.reach, a.record, a.out, a.walk)
+    jobs = [(b, name, hz, wz, a.model, a.n, a.wrestler, types, postures, plans, a.gap, a.hold, a.reach, a.record, a.out, a.start,
+             a.dummy, not a.free_a)
             for b, (name, hz, wz) in enumerate(roster.eval_bodies(1.0))]
     t0 = time.time()
     with mp.get_context("spawn").Pool(min(a.procs, len(jobs)), maxtasksperchild=1) as pool:
@@ -305,15 +480,16 @@ def main():
         print(s, flush=True)
         log.write(s + "\n")
 
-    say(f"--- {time.strftime('%Y-%m-%d %H:%M')}  model {a.model}, n {a.n}, gap {a.gap}, hold {a.hold}, reach {a.reach}, "
-        f"FIRM: run >= {a.firm_s} s, mean pull >= {a.firm_w} A-weights, A up  ({time.time() - t0:.0f} s)")
+    say(f"--- {time.strftime('%Y-%m-%d %H:%M')}  model {a.model}, start {a.start}, dummy {a.dummy}, n {a.n}, "
+        f"hold {a.hold}, reach {a.reach}, FIRM: run >= {a.firm_s} s, balanced mean pull >= {a.firm_w} A-weights, A up  "
+        f"({time.time() - t0:.0f} s)")
     errs = [r for r in rows if "err" in r]
     if errs:
         say(f"moments missed: {len(errs)} ({', '.join(sorted(set(r['err'] for r in errs)))})")
     for posture in postures:
         say(f"{posture}:")
         for plan in plans:
-            say(f"  {plan:10s} " + _line([r for r in rows if r["posture"] == posture and r.get("plan") == plan],
+            say(f"  {plan:12s} " + _line([r for r in rows if r["posture"] == posture and r.get("plan") == plan],
                                         a.firm_s, a.firm_w))
     say("by body (all postures):")
     for name in sorted({r["body"] for r in rows}):

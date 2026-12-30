@@ -718,12 +718,15 @@ fresh seeds at help 1 / 0.5 / 0 (`--level-list` others), `--record` writes help-
 (`--record-seeds N --record-levels 1 --out DIR`: N seeds each, named `..._sNNN_pass|fail.json`, meta
 "success" the rule's verdict, for the replay grid's PASS / FAIL), `--show move:A:B`.
 
-The reach lab (`scripts/reach_lab.py`, no scene: its replays go in the replay grid) checks pull's holds before any reach
-episode types: per eval body, pull / pull_still and the dummy's postures (`$SUMO_PULL_POSTURE`'s, forced), the live policy
-plays to the moment A is in reach (`--gap`), then from that snapshot scripted hands go for the belt, the wrists or a hook
-over the shoulders (`pull_place.menu_spots`; the grip closes on the class anywhere), the policy keeping the legs, then a
-whole-body test pull; per plan placed, time on the class, the pull it carried (along B's facing plus down), A / B down,
-and a FIRM count (`--firm-s`, `--firm-w`). `--record N` writes `<out>/replays/`.
+The reach lab (`scripts/reach_lab.py`, no scene: its replays go in the replay grid) scripts the grip menu
+(`sumo/grip_menu.py`, the holds a grip rung would cue: belt anywhere, belt behind the hips, a hand on each wrist, both on
+one wrist, a hug, hooks behind the head / on the shoulder blades / behind the hips; each a path of waypoints round B and a
+hand test by where it touches, contact or hold) against each dummy posture (pull's four and the lab's "reach"), per eval
+body: by default from a stand start (the pair face to face at the grip's gap, A's pelvis held until placed) against a
+stone B (pose held, braced and anchored with drills' brace / anchor), the policy keeping the legs, then a whole-body test
+pull; per plan placed, time on the grip, the pull it carried (along B's facing plus down) and that pull counted only while
+A's own XCoM is inside its own feet ("balanced"), A / B down, a FIRM count. `--start moment` / `--dummy rung|statue` play
+from the live policy's moment of reach against pull's dummies. `--record N` writes `<out>/replays/`.
 
 The strike lab (`scripts/strike_lab.py`, `res://strike_lab.tscn`) A/Bs drills_advanced's strike
 help (`Drills.thrust_*`, `strike_walk`, `hh_dist`) with the help forced on, on the eval bodies,
