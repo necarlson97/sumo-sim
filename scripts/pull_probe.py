@@ -5,7 +5,8 @@ the gate's seeds, no help), one verdict each. Paired across models by body, type
     .venv\\Scripts\\python.exe scripts\\pull_probe.py --model Z --json OUT [--n 20] [--procs 5]
 
 Per episode: body, type, seed, ok (the drill's success), stall, loss, and "place": its pull by placement (sumo/pull_place.py:
-per class the impulse of each hand's force on B along B's facing plus down, N s, and its peak, N), whatever the switches. The switches are the environment's ($SUMO_*): the
+per class the impulse of each hand's force on B along B's facing plus down, N s, and its peak, N), whatever the switches;
+with $SUMO_PULL_POSTURE the dummy's posture and whether B went down untouched ("b_alone"), summed per posture. The switches are the environment's ($SUMO_*): the
 reward's switches change nothing here but what the episode is judged on, which they don't touch."""
 import argparse
 import json
@@ -57,7 +58,8 @@ def _body(a):
             out.append({"body": name, "type": typ, "seed": int(seed),
                         "ok": float(ladder.success(stage, term, trunc, info)),
                         "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss"))),
-                        "place": tally.out()})
+                        "place": tally.out(), "posture": info.get("pull_posture"),
+                        "b_alone": float(bool(env.fell(1)) and st.tracker.t_contact <= 0.0)})
     return out
 
 
@@ -89,6 +91,13 @@ def main():
     summary["ok"] = round(sum(e["ok"] for e in eps) / max(len(eps), 1), 4)
     summary["won_place"] = place_shares([e for e in eps if e["ok"]])
     summary["all_place"] = place_shares(eps)
+    poses = sorted({e["posture"] for e in eps if e.get("posture")})
+    if poses:            # ($SUMO_PULL_POSTURE: per posture, success, B down untouched, and the wins' placements)
+        summary["by_posture"] = {
+            p: {"n": len(pe), "ok": round(sum(e["ok"] for e in pe) / len(pe), 4),
+                "b_alone": round(sum(e["b_alone"] for e in pe) / len(pe), 4),
+                "won_place": place_shares([e for e in pe if e["ok"]])}
+            for p in poses for pe in [[e for e in eps if e.get("posture") == p]]}
     os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
     with open(a.json, "w", encoding="utf-8") as f:
         json.dump({"model": a.model, "n": a.n, "summary": summary, "episodes": eps}, f, indent=1)

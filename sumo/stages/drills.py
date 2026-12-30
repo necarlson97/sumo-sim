@@ -12,7 +12,7 @@ from ..env import BEAT_OBS, CMD_DIM, HEIGHT_OBS, STRAT_K, tag_src
 from ..mathutil import clamp, clip, cross, norm
 from ..shaping import Potential
 from ..strategies import STRIKE_WIN_BLOWS
-from ..wrestler import A_GAIT, A_HEIGHT, HEIGHT_MAX, HEIGHT_MIN, HEIGHT_RANGE, height_action
+from ..wrestler import A_GAIT, A_HEIGHT, A_PELVIS, HEIGHT_MAX, HEIGHT_MIN, HEIGHT_RANGE, height_action
 from .base import C_CLOCK, C_FACE, C_VEL, PULL_TIP_PHI, Stage, _wrap, _yaw_of, balance_reward, shikiri_for
 from .run import Run
 from .bout import OpponentStage, ShikiriStart, _face_and_gaze, _toward, find_policy
@@ -406,6 +406,27 @@ class Drills(ShikiriStart, OpponentStage):
     # With pull_power's pay on (hands-on by the pull, the snap, the twist) whatever its own switch says.
     _pull_place = os.environ.get("SUMO_PULL_PLACE", "") not in ("", "0")
     pull_place = _pull_place
+    # pull's dummy postures (`$SUMO_PULL_POSTURE`, since 2026-12-30, trial pull_posture; off: unset). The runner's own
+    # arms hang or reach at A's chest, so the spots pull_place pays (belt, wrists, hooks) are rarely offered: each pull
+    # and pull_still episode draws one of `pull_postures` (shares), and B's action dims for it are set over the
+    # runner's own (`_pull_posture`), full strength, no give (a posture, not a help: the gate's B draws them too):
+    # - "own": the runner's arms as they are
+    # - "arms_up": both hands forward at chest height (oshi's hands): the wrists in front of A, for a wrist hold
+    # - "lean": over the first `posture_ramp` s of touching, bent forward at the hips (pelvis pitch), head forward and
+    #   down, hips lower: B's back, shoulder blades and the back of its head offered to a hook
+    # - "upright": hips tall, trunk a little back, hands out to the sides at the waist: the belt open
+    # Each posture's targets are action units (body-scaled by the runner's own reach): {dim: value}. A value
+    # "SUMO_PULL_POSTURE=NAME" forces one posture (probes).
+    _pull_posture = os.environ.get("SUMO_PULL_POSTURE", "")
+    pull_posture = _pull_posture not in ("", "0")
+    pull_postures = {"own": 0.25, "arms_up": 0.25, "lean": 0.25, "upright": 0.25}
+    posture_ramp = 0.3               # s
+    POSTURE_DIMS = {
+        "arms_up": {0: 0.6, 1: -0.15, 2: 0.7, 3: 0.6, 4: -0.15, 5: 0.7},
+        "lean": {A_PELVIS: 0.6, 12: 0.4, 14: -0.3, A_HEIGHT: -0.3},
+        "upright": {A_PELVIS: -0.5, A_HEIGHT: 0.3, 0: -0.1, 1: 0.9, 2: 0.3, 3: -0.1, 4: 0.9, 5: 0.3},
+    }
+    _posture = None
     hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
     hiki_down = 0.4 if _pull_hiki else 0.0          # m
     pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
@@ -1772,6 +1793,14 @@ class Drills(ShikiriStart, OpponentStage):
         if runner and self.pull_runner_share < 1.0 and self.ep_type not in self.still_types:
             runner = bool(rng.random() < self.pull_runner_share)
         self.pull_leaner = self.slot == "pull" and not runner
+        self._posture = None
+        if self.slot == "pull" and self.pull_posture:      # (no draw when off: the gate's rng unchanged)
+            if self._pull_posture in self.pull_postures:
+                self._posture = self._pull_posture
+            else:
+                names = list(self.pull_postures)
+                p = np.array([self.pull_postures[n] for n in names], dtype=float)
+                self._posture = names[rng.choice(len(names), p=p / p.sum())]
         if runner:                                           # pull's B the runner
             self._load_runner()
             if self._runner_policy is not None:
@@ -1895,7 +1924,7 @@ class Drills(ShikiriStart, OpponentStage):
             top = self._pull_v_top if on else 0.0
             step = self.charge_accel * env.dt
             self._charge_v = float(clip(top, self._charge_v - step, self._charge_v + step))
-            return self.drive_b(env, self._runner_policy)
+            return self._posed(env, self.drive_b(env, self._runner_policy))
         if self.slot == "belt" and not (self._pressing_b and self.tracker.t_contact > 0.0) and (not self._advancing or (self.belt_adv_stop and self.tracker.t_contact > 0.0)):
             if self.belt_stand_stage:
                 if self._sturdy_policy is None:
@@ -1908,6 +1937,22 @@ class Drills(ShikiriStart, OpponentStage):
         if self._advancing or (self._pressing_b and self.tracker.t_contact > 0.0):
             return self.drive_b(env, self._adv_policy)
         return super().opponent_action(env)
+
+    def _posed(self, env, a) -> np.ndarray:
+        """B's action `a` with this episode's pull posture (`pull_postures`, POSTURE_DIMS) set over the runner's own
+        dims; "lean" ramps in over the first `posture_ramp` s of touching."""
+        dims = self.POSTURE_DIMS.get(self._posture)
+        if not dims:
+            return a
+        w = 1.0
+        if self._posture == "lean":
+            w = float(clip(self.tracker.t_contact / max(self.posture_ramp, 1e-6), 0.0, 1.0))   # (s touched so far)
+            if w <= 0.0:
+                return a
+        a = np.array(a, dtype=float)
+        for i, v in dims.items():
+            a[i] = (1.0 - w) * a[i] + w * v
+        return a
 
     def _b_stands(self) -> bool:
         """B is one of the standing dummies this step (opponent_action's stand_perturbed or the belt's sturdy
@@ -2324,6 +2369,8 @@ class Drills(ShikiriStart, OpponentStage):
         info = {"slot": self.ep_type, "advancing": float(self._advancing)}
         if self.slot == "pull":
             info["pull_leaner"] = bool(getattr(self, "pull_leaner", False))
+            if self._posture is not None:
+                info["pull_posture"] = self._posture
         stalled = False
         if self.stall_after > 0.0 and self.slot not in self.stall_exempt and not (me_lost or b_lost):
             stalled = self._stalled(env)
