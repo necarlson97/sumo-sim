@@ -1934,12 +1934,14 @@ class Drills(ShikiriStart, OpponentStage):
                     return self.drive_b(env, self._sturdy_policy)
             return super().opponent_action(env)
         if self._advancing or (self._pressing_b and self.tracker.t_contact > 0.0):
-            return self.drive_b(env, self._adv_policy)
-        return super().opponent_action(env)
+            return self._posed(env, self.drive_b(env, self._adv_policy))
+        return self._posed(env, super().opponent_action(env))
 
     def _posed(self, env, a) -> np.ndarray:
-        """B's action `a` with this episode's pull posture (`pull_postures`, POSTURE_DIMS) set over the runner's own
-        dims; "lean" ramps in over the first `posture_ramp` s of touching."""
+        """B's action `a` with this episode's pull posture (`pull_postures`, POSTURE_DIMS) set over its own dims, the
+        runner's or (pull's other half, `pull_runner_share`) goto_opponent's leaning dummy's; "lean" ramps in over the
+        first `posture_ramp` s of touching. (Until 2026-12-30 only the runner's: the leaner drew a posture it never
+        took.) `_posture` is None off pull and with the switch off."""
         dims = self.POSTURE_DIMS.get(self._posture)
         if not dims:
             return a
