@@ -41,7 +41,7 @@ And it can't:
    - `verdict` (`HARMED`, `HELPED` or `NOT HELPED`) and `why`, one line with the numbers.
 3. **The spec**: `"phase": "live"`, the `switches`, `evals` (the rung and every rehearsed stage, for the guard),
    `probes` (scripts that write per-episode JSON, `{model}` and `{out}` filled in, run on both rows), and
-   `"probation": {"chunks": N, "decide": "probation.py"}`, and `touches` (next section). `ab_queue.py check SPEC`
+   `"probation": {"chunks": N, "decide": "probation.py"}` (N 1 unless "How long a window" says otherwise, with its `"why"`), and `touches` (next section). `ab_queue.py check SPEC`
    validates it, `add SPEC` queues it.
 4. **Tell whoever is waiting**: what the verdict will say and when (`ab_queue.py wait NAME --final`).
 
@@ -71,10 +71,10 @@ episode whose type a trial touches (`trial NAME`): its numbers may be moving wit
 
 | Question | Measure | Episodes | Window |
 |---|---|---|---|
-| Does it bring about a behaviour (a swing close in, a pull that snaps, bent elbows)? | The behaviour itself, counted whether or not the episode then fails, on the target episode type, unhelped (`stroke_probe.py`, `lock_check.py`) | 100+ paired episodes, or per-stroke rates with a bootstrap over episodes | Enough steps on that type for training to move it: about the steps an old A/B arm got (5M on the rung alone is ~2 chunks of the full recipe) |
-| Does a failing type start winning? | That type's success, unhelped, gate dials (`pull_probe.py`) | 150+ paired episodes when the base rate is low | 2-4 chunks |
+| Does it bring about a behaviour (a swing close in, a pull that snaps, bent elbows)? | The behaviour itself, counted whether or not the episode then fails, on the target episode type, unhelped (`stroke_probe.py`, `lock_check.py`) | 100+ paired episodes, or per-stroke rates with a bootstrap over episodes | 1 chunk (below) |
+| Does a failing type start winning? | That type's success, unhelped, gate dials (`pull_probe.py`) | 150+ paired episodes when the base rate is low | 1 chunk |
 | Did it harm the rest? (every trial) | Rehearsed stages pooled at McNemar p < 0.01, the rung alone at p < 0.05, against the rollback point | The evals' own | The trial's |
-| Is a body or cost change worth it on form alone? | The form measure (`body_audit.py`, `lock_check.py`), with the harm guard | As above | 4 chunks: a new regime falls more until it learns to catch itself |
+| Is a body or cost change worth it on form alone? | The form measure (`body_audit.py`, `lock_check.py`), with the harm guard | As above | 2 chunks: a new regime falls more until it learns to catch itself |
 
 - **Unhelped episodes only** for a helped test. A helped episode shows you the help, not what the policy learned.
 - **A metric that can't be gamed**: a lunge into a fall isn't speed; a dive onto B isn't a lift.
@@ -83,6 +83,28 @@ episode whose type a trial touches (`trial NAME`): its numbers may be moving wit
 - **Longer windows cost nothing on the ladder** (it trains on either way) but hold back the next trial that
   touches the same thing. Pick the
   shortest window the behaviour needs.
+
+### How long a window
+
+**1 chunk by default.** A window over 1 chunk gives its reason in the spec (`"probation": {"chunks": 2, "why":
+"..."}`; `ab_queue.py check` refuses one without). Measured 2026-12-30 over the 33 two-arm A/Bs (5-20M steps an arm,
+the rung alone) and the first 6 trials:
+
+- **Most changes did nothing measurable** (~20 of 33), and **the rest showed it early**: where an arm pulled ahead or
+  fell behind, in training success or in the rung's difficulty, the gap was there by 1-2M of the rung's steps (about
+  one chunk's share of the full recipe) and held or grew from there (self_segs_run2 +4 points by 2M and through 20M;
+  launch_lunge, ik_cap, feet_noise, pow3_feet behind from the first 1M).
+- **"Helps, but slowly" was not seen**: trackpow3 run to 10M changed nothing (+0.027 at 5M, +0.024 at 10M);
+  self_segs_run to 10M stayed null, and its rerun passed by a fix to the inputs, not by running longer.
+- **"Hurts first, then helps" came only from body, observation, control and noise changes**, and showed as a dip in
+  the first chunk: new_body2 -7.6 points at 0-1M, -3.7, -0.8, +4.0 by 4-5M; elbow_swivel, leg_ik2, self_segs_cost,
+  pow3_feet and feet_noise 4-12 points down at first, back to even by ~2M. Give those **2 chunks** up front.
+- **The bigger risk is luck, not too few steps**: belt_side2 passed (+0.122); its cost phase harmed (p 0.0003); the
+  replication on another seed leaned the other way, and the two pairs pooled were even. A longer window on one run
+  doesn't fix that; a winner that matters is confirmed on fresh seeds (`probe_stats.py`).
+
+**Extend** (`"extends"`) a NOT HELPED trial whose first window shows the dip-then-recover shape: behind or even, but
+closing on the rollback point chunk by chunk. A flat null is deleted or baked on its own merits, not extended in hope.
 
 ## Verdicts
 

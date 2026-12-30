@@ -403,6 +403,9 @@ def validate(spec: dict, here: str, nested=False) -> list[str]:
         pr = spec.get("probation") or {}
         if not isinstance(pr.get("chunks"), int) or pr["chunks"] < 1:
             err.append("probation.chunks: a whole number of ladder chunks")
+        elif pr["chunks"] > 1 and not (isinstance(pr.get("why"), str) and pr["why"].strip()):
+            err.append("probation.why: a window over 1 chunk says why (docs/trials.md \"How long a window\": "
+                       "a body, observation, control or noise change dips before it recovers)")
         if not pr.get("decide") or not os.path.exists(os.path.join(here, pr["decide"])):
             err.append("probation.decide: a script beside the spec")
         if not spec.get("evals"):
