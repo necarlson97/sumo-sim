@@ -534,7 +534,7 @@ class SlotTracker:
         # `pull_free_lean`): from first touch, x (1 - my push on them / (free_lean x their weight)), my push
         # being every contact of mine along me -> them less my grips' pull. 0: their whole lean, any time
         self.free_lean = float(free_lean)
-        # pull's direction (stages.Drills `pull_facing`, `$SUMO_PULL_FACING`; False: the line between us): the lean,
+        # pull's direction (stages.Drills sets it for pull since 2026-12-30; False: the line between us): the lean,
         # the yank and the held-up share measured along their own facing (their heading's forward axis), so what pays
         # is them going forward over their toes, wherever I am, not them coming toward me (a sidestep or a twist
         # that leaves them falling past me paid nothing before)

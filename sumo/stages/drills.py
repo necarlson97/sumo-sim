@@ -384,13 +384,12 @@ class Drills(ShikiriStart, OpponentStage):
     # (runs/probe/pull_diag/hv_*, live latest 2026-12-29, seeds 9000+, gate dials; arms alone 1 win of 16, the
     # yank as before 1 of 32)
     _pull_hiki = os.environ.get("SUMO_PULL_HIKI", "") not in ("", "0")
-    # pull's direction (`$SUMO_PULL_FACING`=1, since 2026-12-29, in trial pull_hiki; off: unset): what pays and
+    # pull's direction (`_pull_dir`; baked 2026-12-30 from trial pull_hiki, was `$SUMO_PULL_FACING`): what pays and
     # what the yank label asks is B going forward along their own facing (their heading's forward axis), not toward
     # me: the lean potential, the yank, the held-up share (strategies SlotTracker `facing`), the hands' pull pay
     # (`_pulling_hands`) and the yank / stance label (`_yank_prior`, `_stance`). The user's call (2026-12-29): "get
     # the dummy to fall forward, rather than being pushed backward"; toward me paid against a sidestep or a twist
     # that sends them past me. Facing me it is the same direction.
-    pull_facing = os.environ.get("SUMO_PULL_FACING", "") not in ("", "0")
     # pull's placements (`$SUMO_PULL_PLACE`=1, since 2026-12-29, trial pull_place; off: unset). At the gate's moment
     # (scripts/pull_yank_lab.py, the live policy vs the stage's B, 2026-12-29) A grabs B's chest, now and then an upper
     # arm or the head, almost never the belt: a chest hold slips at 180 N a hand while downing a full-strength B took
@@ -1827,7 +1826,7 @@ class Drills(ShikiriStart, OpponentStage):
             self.tracker.pull_down = float(self.pull_down_w)
             self.tracker.snap_on = self.pull_snap_w > 0.0
             self.tracker.twist_on = self.pull_twist_w > 0.0
-            self.tracker.facing = bool(self.pull_facing)
+            self.tracker.facing = True
             self.tracker.snap_min = float(self.pull_snap_min)
         self._snap_paid, self._twist_paid = 0, 0.0
         self._statue_ep = False
@@ -2018,16 +2017,12 @@ class Drills(ShikiriStart, OpponentStage):
         return self.apply_help(env, out, prior, 1.0, full=True, src="letgo")
 
     def _pull_dir(self, env) -> np.ndarray:
-        """(2,) world: the way pull pulls B: their facing (`pull_facing`), else from them toward me."""
-        d, A, B = env.data, env.me, env.opp
-        if self.pull_facing:
-            return B.heading(d)[1][:2, 0].copy()
-        u = d.xpos[A.b["pelvis"]][:2] - d.xpos[B.b["pelvis"]][:2]
-        return u / max(float(norm(u)), 1e-6)
+        """(2,) world: the way pull pulls B: their facing, the forward axis of their heading frame."""
+        return env.opp.heading(env.data)[1][:2, 0].copy()
 
     def _pulling_hands(self, env) -> np.ndarray:
         """(2,) 0..1: each hand's hands-on share under `pull_hands_pulling`: its grip's horizontal pull on them
-        toward me (as help_row's "pull"; with `pull_facing`, along their facing) over K x my weight, clipped; 0 for a
+        along their facing (as help_row's "pull") over K x my weight, clipped; 0 for a
         hand not holding them. With `pull_place`: every hand's force on them, hold and contact (pull_place)."""
         d, A, B = env.data, env.me, env.opp
         u = self._pull_dir(env)
