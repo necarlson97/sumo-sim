@@ -105,7 +105,6 @@ SWITCHES = [
     "SUMO_PULL_FACING",                  # (Drills.pull_facing: pull's lean, yank, held-up share, hands' pull pay and yank label along B's facing, not toward me; trial pull_hiki)
     "SUMO_PULL_PLACE",                   # (Drills.pull_place: pull pays every hand's force on B, hold or push, wherever it is; reach to belt / wrist / hook spots; no back pay; trial pull_place)
     "SUMO_WRAP_GRIP",  # (Wrestler._wrap_option: a hand round a wrist or ankle holds up to 900 N, not flesh's 180; trial wrap_grip)
-    "SUMO_HEADING_HIP",                 # (wrestler.HEADING_HIP: the heading's yaw from the hip line, the IK's frame, 1; trial heading_hip)
     "SUMO_TRUNK_BRACE",                 # (wrestler.TRUNK_BRACE: the trunk's bending joints at max(head, hands) effort, 1; trial trunk_brace)
     "SUMO_STRIKE_RANGE",                 # (Drills.strike_range: strike's help holds "LO,HI" m from B, stepping at SPEED; trial strike_range)
 ]

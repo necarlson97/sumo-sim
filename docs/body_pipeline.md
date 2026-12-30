@@ -165,7 +165,7 @@ table's last column): `$SUMO_TRUNK_BRACE` (`wrestler.TRUNK_BRACE`, `Wrestler.bra
 max(head, hand_l, hand_r) effort, both wrestlers), queued 2026-12-29 as `runs/ab_queue/trunk_brace` after heading_hip
 (both act on everything, so each runs alone), the same rule as heading_hip's: harmed rolls back, otherwise bake.
 
-## The heading's yaw (2026-12-28: measured; trial heading_hip queued 2026-12-29)
+## The heading's yaw (2026-12-28: measured; trial heading_hip HELPED, baked 2026-12-29)
 
 `Wrestler.heading` reads the yaw off the pelvis's forward axis, `atan2(R[1,0], R[0,0])`. `Wrestler.plan`'s IK puts
 the pelvis at `rotx(roll) @ roty(pitch)` under the heading with no yaw, so the limbs land in `Rz(yaw) Rx(roll) Ry(pitch)`,
@@ -275,9 +275,14 @@ NOT HELPED. Reported beside the verdict: per eval and per drills_advanced type (
 / pull_still pooled), the rung's chunk evals in the window against as many before, its difficulty climb over the
 window's steps against the same steps before, and the learner's explained variance, value loss, KL and std (first 5
 updates, the rest, before). Tried on pull_power's live window, the learner rows caught that switch-on: value loss 0.23
-in the first 5 updates, 0.06 before, 0.05 after. The switch is `$SUMO_HEADING_HIP` (`wrestler.HEADING_HIP`, in
-`ab_queue.SWITCHES` since 2026-12-29; queued as `runs/ab_queue/heading_hip`). Off, it leaves the goldens as they are. Rituals (the choreo stage, a branch run) can
-take the hip line outright.
+in the first 5 updates, 0.06 before, 0.05 after. The switch was `$SUMO_HEADING_HIP`.
+
+**Verdict** (2026-12-29 21:22, `runs/ab_queue/heading_hip`): HELPED, baked the same evening (`Wrestler.heading` takes
+the hip line; the switch is gone). Against the rollback point (`runs/median_drills_advanced_v23`), the same seeds: pooled
+88 gained vs 61 lost (p 0.03); drills_advanced 30 / 20 (p 0.20), drills_simple 14 / 3 (p 0.013), stand_perturbed 12 / 6,
+goto_opponent 10 / 7, run 7 / 12 (p 0.36), the rest even. The rung's difficulty climbed 0.041 in the window against
+0.060 over as many steps before; the learner's value loss rose in the first 5 updates (0.22, 0.05 before) and settled at
+once (0.05); std and KL unchanged.
 
 **The drop at switch-on** (2026-12-28, `drop.json` there): the live policy of 19:41, frozen, on the trial's 10 evals with
 the hip-line yaw off and on, the same seeds. Nothing dropped: pooled 54 gained vs 50 lost (McNemar p 0.77). Per eval
