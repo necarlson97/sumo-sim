@@ -391,6 +391,21 @@ class Drills(ShikiriStart, OpponentStage):
     # the dummy to fall forward, rather than being pushed backward"; toward me paid against a sidestep or a twist
     # that sends them past me. Facing me it is the same direction.
     pull_facing = os.environ.get("SUMO_PULL_FACING", "") not in ("", "0")
+    # pull's placements (`$SUMO_PULL_PLACE`=1, since 2026-12-29, trial pull_place; off: unset). At the gate's moment
+    # (scripts/pull_yank_lab.py, the live policy vs the stage's B, 2026-12-29) A grabs B's chest, now and then an upper
+    # arm or the head, almost never the belt: a chest hold slips at 180 N a hand while downing a full-strength B took
+    # ~900-1200 N, and pushing on B's back or shoulders paid nothing (only holds counted). So (sumo/pull_place.py):
+    # - the hands' pull pay (`pull_hands_pulling`, `_pulling_hands`) takes every hand's force on B, its hold's pull and
+    #   its contacts' push, along B's facing (`_pull_dir`) plus down, wherever the hand is: a hook on a shoulder blade
+    #   pushing them forward or a hand on top of a shoulder pushing down pays as a pull does
+    # - the reach potential (`hand_phi`) pays nearing the nearest of a menu of spots (pull_place.menu_spots: the belt's
+    #   sides, the wrists, the shoulders' tops and blades, the back of the head), not the front of the chest; closed at
+    #   the end as before, so it nets nothing over an episode. The arm help's spots (`_hand_spots`, pull only) stay
+    # - the back pay (`pull_back_w`) off: it paid A stepping away from B along the line between them, against a
+    #   sidestep or a turn that sends B forward past A
+    # With pull_power's pay on (hands-on by the pull, the snap, the twist) whatever its own switch says.
+    _pull_place = os.environ.get("SUMO_PULL_PLACE", "") not in ("", "0")
+    pull_place = _pull_place
     hiki_in = 0.4 if _pull_hiki else 0.0            # m (0: yank_in / yank_down as before)
     hiki_down = 0.4 if _pull_hiki else 0.0          # m
     pull_snap_min = 0.06 if _pull_hiki else 0.15    # x my weight (strategies SNAP_MIN)
@@ -612,7 +627,7 @@ class Drills(ShikiriStart, OpponentStage):
     # latest 2026-12-28, runs/probe/pull_diag): with all four on, a stall +11 -> -7 (pull_still), +11 -> -2 (pull), wins about unchanged; forcing the grip
     # shut (no more pull, A falling more) ruled out the grip's strength. Put live without arms (the user's call: a
     # failing rung), queued behind belt_letgo so no A/B's arms run with it half on
-    _pull_power = os.environ.get("SUMO_PULL_POWER", "") not in ("", "0")
+    _pull_power = os.environ.get("SUMO_PULL_POWER", "") not in ("", "0") or _pull_place
     pull_hands_pulling = 0.0825 if _pull_power else 0.0
     pull_down_w = 1.0 if _pull_power else 0.0
     pull_snap_w = 4.0 if _pull_power else 0.0
@@ -626,7 +641,7 @@ class Drills(ShikiriStart, OpponentStage):
     # only with a hand on them, the first `pull_back_cap` m of an episode; not scaled by style. Before it pull's
     # shaping was all potentials (lean, tip, yank: nothing net over an episode), so nothing but the win paid
     # stepping back, and against the resisting dummy the policy walked into B and shoved it over
-    pull_back_w = 5.0                # per metre (PULL_PHI's half a win_bonus for a metre)
+    pull_back_w = 0.0 if _pull_place else 5.0     # per metre (PULL_PHI's half a win_bonus for a metre)
     pull_back_cap = 1.0              # m
     _back_paid = 0.0
     # no touching, no episode (since 2026-12-08; not dodge): `stall_after` s without touching them, from the
@@ -1968,10 +1983,14 @@ class Drills(ShikiriStart, OpponentStage):
     def _pulling_hands(self, env) -> np.ndarray:
         """(2,) 0..1: each hand's hands-on share under `pull_hands_pulling`: its grip's horizontal pull on them
         toward me (as help_row's "pull"; with `pull_facing`, along their facing) over K x my weight, clipped; 0 for a
-        hand not holding them."""
+        hand not holding them. With `pull_place`: every hand's force on them, hold and contact (pull_place)."""
         d, A, B = env.data, env.me, env.opp
         u = self._pull_dir(env)
         full = self.pull_hands_pulling * A.body.mass * 9.81
+        if self.pull_place:
+            from .. import pull_place as pp
+            F, _ = pp.hand_forces(env)
+            return clip(pp.pull_of(F, np.array([u[0], u[1], 0.0]), self.pull_down_w) / full, 0.0, 1.0)
         out = np.zeros(2)
         for i, g in enumerate(A.grips[:2]):
             if g.active and g.body in B.body_ids:
@@ -2400,8 +2419,12 @@ class Drills(ShikiriStart, OpponentStage):
         self._prev = score
         # hands on them (until 2026-11-19: 0.2 x exp(-|hands' midpoint - their middle| / 0.5),
         # most of it earned by a chest charge with the hands 30 cm off)
-        spots = self._hand_spots(env)
-        dist = np.linalg.norm(spots - np.array([d.site_xpos[env.me.site[h]] for h in ("hand_l", "hand_r")]), axis=1)
+        hp = np.array([d.site_xpos[env.me.site[h]] for h in ("hand_l", "hand_r")])
+        if self.slot == "pull" and self.pull_place:     # (the nearest of the placements' menu)
+            from .. import pull_place as pp
+            dist = np.linalg.norm(hp[:, None, :] - pp.menu_spots(env)[None], axis=2).min(axis=1)
+        else:
+            dist = np.linalg.norm(self._hand_spots(env) - hp, axis=1)
         phi = self.hand_phi * float(np.sum(np.exp(-dist / self.hand_scale)))
         hand_pay = self.slot not in self.no_hands_pay_slots and self.slot not in self.hold_unpaid_slots
         reach = self._hand_phi.step(env, phi if self.slot != "dodge" else 0.0)   # (strike keeps the reach)

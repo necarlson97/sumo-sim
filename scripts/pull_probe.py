@@ -4,7 +4,8 @@ the gate's seeds, no help), one verdict each. Paired across models by body, type
 
     .venv\\Scripts\\python.exe scripts\\pull_probe.py --model Z --json OUT [--n 20] [--procs 5]
 
-Per episode: body, type, seed, ok (the drill's success), stall, loss. The switches are the environment's ($SUMO_*): the
+Per episode: body, type, seed, ok (the drill's success), stall, loss, and "place": its pull by placement (sumo/pull_place.py:
+per class the impulse of each hand's force on B along B's facing plus down, N s, and its peak, N), whatever the switches. The switches are the environment's ($SUMO_*): the
 reward's switches change nothing here but what the episode is judged on, which they don't touch."""
 import argparse
 import json
@@ -26,6 +27,7 @@ def _body(a):
     from sumo import roster
     from sumo.env import SumoEnv
     from sumo.opponent import FrozenPolicy
+    from sumo import pull_place as pp
     ladder.WRESTLER = wrestler
     stage = "drills_advanced"
     pol = FrozenPolicy(model)
@@ -45,14 +47,26 @@ def _body(a):
             obs, _ = env.reset(seed=seed)
             if hasattr(st, "_helped"):
                 st._helped = False
+            tally = pp.Tally()
             while True:
                 obs, r, term, trunc, info = env.step(env.drive(0, pol, obs))
+                F, on = pp.hand_forces(env)
+                tally.add([pp.classify(env, h, on[h]) for h in (0, 1)], pp.pull_of(F, pp.fwd(env)), env.dt)
                 if term or trunc:
                     break
             out.append({"body": name, "type": typ, "seed": int(seed),
                         "ok": float(ladder.success(stage, term, trunc, info)),
-                        "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss")))})
+                        "stall": float(bool(info.get("stall"))), "loss": float(bool(info.get("loss"))),
+                        "place": tally.out()})
     return out
+
+
+def place_shares(eps) -> dict:
+    """Each placement class's share of these episodes' pull impulse, pooled."""
+    from sumo.pull_place import CLASSES
+    tot = {k: sum(e["place"]["imp"][k] for e in eps if "place" in e) for k in CLASSES}
+    s = sum(tot.values())
+    return {k: round(v / s, 3) if s > 0 else 0.0 for k, v in tot.items()}
 
 
 def main():
@@ -73,6 +87,8 @@ def main():
     summary = {t: round(sum(e["ok"] for e in eps if e["type"] == t) / max(sum(e["type"] == t for e in eps), 1), 4)
                for t in TYPES}
     summary["ok"] = round(sum(e["ok"] for e in eps) / max(len(eps), 1), 4)
+    summary["won_place"] = place_shares([e for e in eps if e["ok"]])
+    summary["all_place"] = place_shares(eps)
     os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
     with open(a.json, "w", encoding="utf-8") as f:
         json.dump({"model": a.model, "n": a.n, "summary": summary, "episodes": eps}, f, indent=1)
