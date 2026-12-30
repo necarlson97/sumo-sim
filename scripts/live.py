@@ -224,9 +224,12 @@ RESTART = 75
 def supervise(args) -> None:
     import subprocess
     from sumo import ladder_pid
-    names = env_names()
     me = f"{os.getpid()}:{ladder_pid.start_token(os.getpid())}"
     while True:
+        # read the switch names afresh each time: a trial opened since this supervisor started adds
+        # one, and a child started without it would see its run's switches differ and ask for a
+        # restart again, forever (2026-12-29: pull_hiki's switch, a supervisor from 00:40, 15 s loops)
+        names = env_names()
         run = args.run or default_run(args.which)
         want = run_env(run, names) if run else {}
         env = {k: v for k, v in os.environ.items() if k not in names}
