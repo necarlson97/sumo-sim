@@ -227,9 +227,11 @@ class Basho:
                     rmeta["gyoji"] = b["gyoji"]
                 if records is not None:
                     rmeta["records"] = {"east": so_far(b["east"]), "west": so_far(b["west"])}
+                seed = int(self.rng.integers(2 ** 31))
+                b.setdefault("seed", seed)      # the first fight's: the bout's name follows it (sumo/bout_names.py)
                 specs.append(BoutSpec(self.athletes[b["east"]], self.athletes[b["west"]],
                                       self.policy, self.policy,
-                                      seed=int(self.rng.integers(2 ** 31)), replay=replay, meta={"i": i},
+                                      seed=seed, replay=replay, meta={"i": i},
                                       replay_meta=rmeta,
                                       wraps=tuple(self.history.wrapped(x, basho, day)
                                                   for x in (b["east"], b["west"]))))

@@ -7009,5 +7009,11 @@
     }
    ]
   }
- }
+ },
+ "draws": [
+  "{e} and {w} part even",
+  "{e} and {w} fight to a standstill",
+  "{e} and {w} share the clay",
+  "{e} and {w} give no ground"
+ ]
 }

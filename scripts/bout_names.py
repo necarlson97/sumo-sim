@@ -2,6 +2,8 @@
 
   .venv\\Scripts\\python.exe scripts\\bout_names.py [--years 2] [--seed 0] [--day B:D]
       [--highlights 30] [--stability 40]
+  ... --canon B:D:I [--honbasho DIR]     one real bout's names as JSON (the versus screen asks this)
+  ... --mock-honbasho DIR [--years N]    the made-up schedule as basho results, to try --canon on
 
 The schedule: the whole roster, every wrestler every day against someone from another stable
 (21 bouts a day, 315 a basho; pairings at random, so pairs meet more often than a real banzuke's),
@@ -13,12 +15,13 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from sumo.bout_names import NOUN_REPEATS, Bout, Namer, load_roster  # noqa: E402
+from sumo.bout_names import NOUN_REPEATS, Bout, Namer, load_roster, name_canon  # noqa: E402
 
 PRIOR = {"yorikiri": 0.29, "oshidashi": 0.25, "hatakikomi": 0.07, "hikiotoshi": 0.05,
          "tsukiotoshi": 0.045, "uwatenage": 0.04, "yoritaoshi": 0.03, "oshitaoshi": 0.03,
@@ -46,6 +49,19 @@ def schedule(st, years, seed):
                 out.append(Bout(basho, day, i, e, w, rng.choice("ew"), rng.choices(km, kw)[0],
                                 rng.getrandbits(48)))
     return out
+
+
+def mock(st, years, seed, out: Path):
+    """The made-up schedule as basho_NNN.json results (only what bout naming reads)."""
+    out.mkdir(parents=True, exist_ok=True)
+    by = collections.defaultdict(lambda: collections.defaultdict(list))
+    for b in schedule(st, years, seed):
+        by[b.basho][b.day].append({"east": b.east, "west": b.west, "winner": b.east if b.winner == "e" else b.west,
+                                   "kimarite": b.kimarite, "seed": b.seed})
+    for basho, days in by.items():
+        (out / f"basho_{basho:03d}.json").write_text(json.dumps(
+            {"basho": basho, "days": [days[d] for d in sorted(days)], "playoff": []}), encoding="utf8")
+    print(f"{len(by)} basho written to {out}")
 
 
 def check(namer, bouts):
@@ -83,9 +99,24 @@ def main():
     ap.add_argument("--day", default="4:7")
     ap.add_argument("--highlights", type=int, default=30)
     ap.add_argument("--stability", type=int, default=40)
+    ap.add_argument("--canon", metavar="B:D:I",
+                    help="print one canon bout's names as JSON (basho, sim day, bout index from 0) and quit")
+    ap.add_argument("--honbasho", help="where the basho results are (default data/honbasho)")
+    ap.add_argument("--mock-honbasho", metavar="DIR",
+                    help="write the made-up schedule as basho results into DIR (to try --canon before "
+                         "a real basho) and quit")
     a = ap.parse_args()
 
+    if a.canon:
+        b, d, i = map(int, a.canon.split(":"))
+        res = name_canon(b, d, i, a.honbasho)
+        print(json.dumps(res, ensure_ascii=False))
+        sys.exit(0 if res else 1)
+
     wrestlers, st = load_roster()
+    if a.mock_honbasho:
+        mock(st, a.years, a.seed, Path(a.mock_honbasho))
+        return
     namer = Namer(wrestlers, st)
     bouts = namer.assign(schedule(st, a.years, a.seed))
     sh = lambda wid: wrestlers[wid]["shikona"]

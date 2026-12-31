@@ -969,7 +969,12 @@ skins just paler than the cards' panels, `--tone=L,S` (0.99,0.2); three times th
 a VS badge between), `stand` (the same at the edges, the two roster bodies standing between them,
 posed_wrestler.gd's neutral pose, turned to each other), `compact` (compact cards, A over B, for
 tall screens: `--size=720x1280`). `-- [--a=ID] [--b=ID] [--seed=N] [--scale=K] [--shot=F:\abs\out.png --at=S]`;
-no ids: a random roster pair (N another, space restarts).
+no ids: a random roster pair (N another, space restarts). A honbasho bout (`--bout=B:D:I`, as in
+`data/honbasho/basho_NNN.json`, or `--replay=` a bout replay) puts its names over the cards: a plain bubble ("Bout #4,
+Day 7, July 00") and the poetic one in italics on its month's colour, from `scripts\bout_names.py --canon B:D:I`
+(`sumo/bout_names.py`, the lexicon `data/bout_names.json`; derived in a thread, never stored); `--names=before` (the
+default: the card name, no winner), `after` (the result name), `off`; R switches. Honbasho bouts keep their first
+fight's `seed`, which the name follows; `bout_names.py --mock-honbasho DIR` writes a made-up year to try it on.
 
 The pose library, `res://pose_library.tscn`, shows the stat-card portrait poses
 (`poses.gd`) on roster wrestlers. Dragging a hand, foot or the belt poses them by IK,

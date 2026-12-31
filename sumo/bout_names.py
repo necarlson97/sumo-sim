@@ -295,12 +295,68 @@ class Namer:
             b.sides = (e, w)
             conn = random.Random(f"{b.seed}:conn").choice(self.lex["connectives"])
             b.card = self.render(conn, e, w)
-            vs = self.verbs(b, e, w)
+            # a draw (hikiwake) has no winner: the result says so in words of its own
+            vs = (self.verbs(b, e, w) if b.winner in ("e", "w")
+                  else [{"t": t} for t in self.lex["draws"]])
             random.Random(f"{b.seed}:verb").shuffle(vs)
             used = day_verbs.setdefault(dk, set())
             v = next((x for x in vs if x["t"] not in used), vs[0])
             used.add(v["t"])
             b.result = self.render(v["t"], e, w)
+
+
+    def standard(self, b: Bout) -> dict:
+        """The plain name: bout, day (the calendar's, which may swap days) and month / year, as
+        "Bout #4, Day 1, July 02"; a playoff round as "Playoff 1"."""
+        start = self.cal.basho_start(b.basho)
+        y, m, _ = CT.civil_from_days(start)
+        if b.day > CT.BASHO_DAYS:
+            day = f"Playoff {b.day - CT.BASHO_DAYS}"
+        else:
+            day = f"Day {self.cal.day(b.basho, b.day) - start + 1}"
+        return {"text": f"Bout #{b.bout + 1}, {day}, {CT.MONTH_NAMES[m - 1]} {y:02d}",
+                "month": m, "year": y, "season": self.when(b)[2], "tag": self.tag(b)}
+
+
+def canon_bouts(honbasho_dir: Path | None = None) -> list[Bout]:
+    """Every honbasho bout (data/honbasho/basho_NNN.json, sumo/honbasho.py), days then playoff
+    rounds (sim day 16, 17, ...). A bout's seed is its first fight's; results from before seeds
+    were kept get one from where the bout stands, so they still name, but a move renames them."""
+    d = Path(honbasho_dir) if honbasho_dir else ROOT / "data" / "honbasho"
+    out = []
+    for p in sorted(d.glob("basho_*.json")):
+        r = json.loads(p.read_text(encoding="utf8"))
+        rounds = list(r.get("days", [])) + list(r.get("playoff", []))
+        for di, bouts in enumerate(rounds):
+            day = di + 1 if di < len(r.get("days", [])) else CT.BASHO_DAYS + di - len(r["days"]) + 1
+            for i, x in enumerate(bouts):
+                win = {x["east"]: "e", x["west"]: "w"}.get(x.get("winner"), "")
+                seed = x.get("seed")
+                if seed is None:
+                    seed = int(hashlib.sha1(f"{r['basho']}:{day}:{i}:{x['east']}:{x['west']}".encode())
+                               .hexdigest()[:12], 16)
+                out.append(Bout(r["basho"], day, i, x["east"], x["west"], win, x.get("kimarite") or "", seed))
+    return out
+
+
+def name_canon(basho: int, day: int, bout: int, honbasho_dir: Path | None = None) -> dict | None:
+    """One canon bout's names, worked out with its whole year (whose bouts constrain it)."""
+    bouts = canon_bouts(honbasho_dir)
+    me = next((b for b in bouts if (b.basho, b.day, b.bout) == (basho, day, bout)), None)
+    if me is None:
+        return None
+    w, st = load_roster()
+    for b in bouts:                       # retired wrestlers are no stable's members any more
+        for wid in (b.east, b.west):
+            f = ROOT / "data" / "wrestlers" / f"{wid}.json"
+            if wid not in w and f.exists():
+                w[wid] = json.loads(f.read_text(encoding="utf8"))
+    namer = Namer(w, st)
+    year = namer.when(me)[0]
+    namer.assign([b for b in bouts if namer.when(b)[0] == year and b.east in w and b.west in w])
+    return {"basho": basho, "day": day, "bout": bout, "east": me.east, "west": me.west,
+            "winner": me.winner, "card": me.card, "result": me.result,
+            "standard": namer.standard(me)}
 
 
 def load_roster(stables: list[str] | None = None):

@@ -7,6 +7,7 @@ extends Node
 ##   godot --path godot_viewer res://versus.tscn -- [--a=ID] [--b=ID] [--seed=N]
 ##       [--mode=cards|stand|compact] [--hold=S] [--scale=K] [--speed=K] [--cell=PX] [--tone=L,S]
 ##       [--size=WxH] [--shot=F:\abs\out.png [--at=S]]
+##       [--bout=B:D:I | --replay=F:\abs\bout.json] [--names=before|after|off] [--honbasho=DIR]
 ##
 ## Three modes (M or Tab cycles them, `--mode` starts on one):
 ##   cards    the verbose stat cards (stat_card.gd set_verbose: rank history, head
@@ -29,6 +30,14 @@ extends Node
 ## paler than the cards' panels). The labyrinth runs at three times the lab's speed (SPEED: steps a
 ## frame and drift), `--speed=K` another.
 ## Later the standing wrestlers might shiko; for now they stand (the neutral pose).
+##
+## A real (honbasho) bout: `--bout=B:D:I` (basho, sim day, bout index from 0, as in
+## data/honbasho/basho_NNN.json; `--honbasho=DIR` another folder) or `--replay=` a bout replay
+## (meta basho / day / index) names the pair, and two small bubbles over the cards name the bout:
+## the plain one ("Bout #4, Day 1, July 02") and, in italics on the month's colour, its poetic
+## name (sumo/bout_names.py, asked of `scripts/bout_names.py --canon` in a thread: names are
+## derived, never stored). `--names=before` (the default) shows the card name, which doesn't
+## tell the winner; `after` the result name, whose verb does; `off` neither. R switches the two.
 
 signal finished
 
@@ -54,6 +63,11 @@ const SPEED := 3.0           # the labyrinth's speed, as a multiple of the lab's
 const CAM_FOV := 30.0
 const CAM_AT := Vector3(0.0, 1.0, 5.6)
 const CAM_AIM := Vector3(0.0, 0.92, 0.0)
+const NAME_FONT := 15        # px, the bout names' bubbles (scaled with the cards, within limits)
+const NAME_GAP := 10.0       # px between the names and the cards
+## Each month's hue for the poetic name's bubble (OKLab hue, degrees): winter's ice blues,
+## spring's plum and sakura, early summer's new green and rain, summer's sun, autumn's maples.
+const MONTH_HUES := [235.0, 275.0, 330.0, 355.0, 140.0, 195.0, 80.0, 55.0, 70.0, 35.0, 45.0, 250.0]
 
 var mode := "cards"
 var hold := HOLD
@@ -63,6 +77,14 @@ var b_id := ""
 var bodies := {}             # id -> museum_bodies.json entry
 var rng := RandomNumberGenerator.new()
 var embedded := false        # set before _ready: someone else clocks it (set_show_time)
+var bout := ""               # "B:D:I" of a canon bout, or ""
+var names_when := "before"   # before: the card name; after: the result name; off
+var honbasho := ""           # the basho results' folder ("": data/honbasho)
+var names := {}              # scripts/bout_names.py --canon's answer, once it comes
+var names_box: VBoxContainer
+var _names_thread: Thread
+var _names_pending := false
+var _names_at := -1.0         # clock when the names came (a still waits a moment past it)
 
 var field: TuringField
 var deck: Control            # the cards and the VS badge
@@ -109,18 +131,146 @@ func _ready() -> void:
 					get_window().size = Vector2i(p[0].to_int(), p[1].to_int())
 			"shot": shot["path"] = v
 			"at": shot["at"] = v.to_float()
+			"bout": bout = v
+			"replay": _bout_from_replay(v)
+			"names":
+				if v in ["before", "after", "off"]:
+					names_when = v
+				else:
+					push_warning("versus: --names=before|after|off, not %s" % v)
+			"honbasho": honbasho = v
 	field.steps = maxi(2, roundi(field.steps * speed))
 	field.overrides["drift_speed"] = 0.04 * speed     # turing_step's default, scaled
 	bodies = _read_json("../data/museum_bodies.json")["wrestlers"]
+	if bout != "":
+		_pair_from_canon()
 	_build_world()
 	_build_ui()
 	_pick_pair()
 	_build_pair()
+	if bout != "" and names_when != "off":
+		_names_pending = true
+		_names_thread = Thread.new()
+		_names_thread.start(_ask_names)
 
 
 func _read_json(rel: String):
 	var path := ProjectSettings.globalize_path("res://").path_join(rel).simplify_path()
 	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+
+## A bout replay's basho / day / index (and its wrestlers, unless --a / --b gave them).
+func _bout_from_replay(path: String) -> void:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		push_warning("versus: no replay %s" % path)
+		return
+	var head = JSON.parse_string(f.get_line())     # measurements' head line, else the whole file
+	if not (head is Dictionary and head.has("meta")):
+		head = JSON.parse_string(f.get_as_text())
+	var meta: Dictionary = head.get("meta", {}) if head is Dictionary else {}
+	if not (meta.has("basho") and meta.has("day") and meta.has("index")):
+		push_warning("versus: %s is no honbasho bout (meta basho / day / index)" % path)
+		return
+	bout = "%d:%d:%d" % [int(meta["basho"]), int(meta["day"]), int(meta["index"])]
+
+
+func _honbasho_dir() -> String:
+	if honbasho != "":
+		return honbasho
+	return ProjectSettings.globalize_path("res://").path_join("../data/honbasho").simplify_path()
+
+
+## East and west of the canon bout --bout names (east is A, on the left), unless given.
+func _pair_from_canon() -> void:
+	var p := bout.split(":")
+	if p.size() != 3:
+		push_warning("versus: --bout=BASHO:DAY:INDEX, not %s" % bout)
+		bout = ""
+		return
+	var r = JSON.parse_string(FileAccess.get_file_as_string(
+		_honbasho_dir().path_join("basho_%03d.json" % p[0].to_int())))
+	if not r is Dictionary:
+		push_warning("versus: no basho %s in %s" % [p[0], _honbasho_dir()])
+		bout = ""
+		return
+	var rounds: Array = r.get("days", []) + r.get("playoff", [])
+	var d := p[1].to_int() - 1
+	if d < 0 or d >= rounds.size() or p[2].to_int() >= (rounds[d] as Array).size():
+		push_warning("versus: no bout %s" % bout)
+		bout = ""
+		return
+	var b: Dictionary = rounds[d][p[2].to_int()]
+	if a_id == "":
+		a_id = b["east"]
+	if b_id == "":
+		b_id = b["west"]
+
+
+## On a thread: the bout's names from the one namer (Python), as JSON on stdout's last line.
+func _ask_names() -> void:
+	var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+	var py := root.path_join(".venv/Scripts/python.exe")
+	if not FileAccess.file_exists(py):
+		py = root.path_join(".venv/bin/python")
+	var args := ["-X", "utf8", root.path_join("scripts/bout_names.py"), "--canon", bout]
+	if honbasho != "":
+		args += ["--honbasho", honbasho]
+	var out := []
+	var code := OS.execute(py, PackedStringArray(args), out, true)
+	var lines: PackedStringArray = (str(out[0]) if out.size() > 0 else "").strip_edges().split("\n")
+	var d = JSON.parse_string(lines[lines.size() - 1]) if code == 0 and lines.size() > 0 else null
+	if not d is Dictionary:
+		push_warning("versus: no names for bout %s (%s)" % [bout, " ".join(lines)])
+		d = {}
+	call_deferred("_show_names", d)
+
+
+func _show_names(d: Dictionary) -> void:
+	if _names_thread:
+		_names_thread.wait_to_finish()
+		_names_thread = null
+	_names_pending = false
+	_names_at = _t
+	names = d
+	for c in names_box.get_children():
+		c.queue_free()
+	if names.is_empty():
+		return
+	var std: Dictionary = names["standard"]
+	var month := int(std["month"])
+	var plain := PanelContainer.new()
+	plain.add_theme_stylebox_override("panel", Style.with_shadow(Style.box(Style.PAPER, 14, Vector2(14, 5)), Vector2(0, 3), 0.10))
+	plain.add_child(Style.label(std["text"], NAME_FONT, Style.INK_SOFT, 700))
+	var poem := PanelContainer.new()
+	var hue := Color.from_ok_hsl(MONTH_HUES[month - 1] / 360.0, 0.55, 0.5)
+	poem.add_theme_stylebox_override("panel", Style.with_shadow(
+		Style.box(Color.from_ok_hsl(hue.ok_hsl_h, 0.45, 0.93), 14, Vector2(16, 6)), Vector2(0, 3), 0.10))
+	var l := Style.label(names["card" if names_when == "before" else "result"], NAME_FONT + 2,
+		Color.from_ok_hsl(hue.ok_hsl_h, 0.45, 0.32), 600)
+	l.add_theme_font_override("font", _italic())
+	poem.add_child(l)
+	for c in [plain, poem]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		names_box.add_child(c)
+	deck.move_child(names_box, -1)
+	print("versus: %s | %s" % [std["text"], l.text])
+	_layout.call_deferred()
+
+
+static func _italic() -> Font:
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(Style.FONT_NAMES)
+	f.font_weight = 600
+	f.font_italic = true
+	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	return f
+
+
+func _exit_tree() -> void:
+	if _names_thread and _names_thread.is_started():
+		_names_thread.wait_to_finish()
 
 
 ## A and B as given, the rest drawn from the roster wrestlers that have a body.
@@ -188,6 +338,10 @@ func _build_ui() -> void:
 	vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vs.add_child(Style.label("VS", VS_FONT, Style.INK, 900))
 	deck.add_child(vs)
+	names_box = VBoxContainer.new()
+	names_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	names_box.add_theme_constant_override("separation", 6)
+	deck.add_child(names_box)
 	var top := CanvasLayer.new()
 	top.layer = 2
 	add_child(top)
@@ -280,7 +434,17 @@ func _tall(card) -> float:
 func _layout() -> void:
 	if cards.size() < 2:
 		return
-	var S := get_viewport().get_visible_rect().size
+	var full := get_viewport().get_visible_rect().size
+	var top := 0.0
+	if names_box.get_child_count() > 0:
+		var ns := clampf(full.y / 720.0, 0.8, 1.6)
+		names_box.scale = Vector2(ns, ns)
+		names_box.reset_size()
+		var nsz := names_box.get_combined_minimum_size()
+		names_box.size = nsz
+		names_box.position = Vector2((full.x - nsz.x * ns) / 2.0, MARGIN * 0.6)
+		top = MARGIN * 0.6 + nsz.y * ns + NAME_GAP - MARGIN
+	var S := full - Vector2(0.0, top)
 	var ta := _tall(cards[0])
 	var tb := _tall(cards[1])
 	var W := StatCard.W
@@ -320,9 +484,9 @@ func _layout() -> void:
 			vs_at = Vector2(S.x / 2.0 - vs_size.x * vs_s / 2.0, y + ta * s)
 	for i in 2:
 		cards[i].scale = Vector2(s, s)
-		cards[i].position = pos[i]
+		cards[i].position = pos[i] + Vector2(0.0, top)
 	vs.scale = Vector2(vs_s, vs_s)
-	vs.position = vs_at
+	vs.position = vs_at + Vector2(0.0, top)
 
 
 # ---------------------------------------------------------------------- the clock
@@ -360,7 +524,8 @@ func _process(delta: float) -> void:
 	_t += delta
 	_advance()
 	if not shot.is_empty():
-		if _t >= float(shot.get("at", WARM + FADE + 2.0)):
+		if _t >= float(shot.get("at", WARM + FADE + 2.0)) and not _names_pending \
+				and (bout == "" or _t > _names_at + 0.3):
 			var path: String = shot["path"]
 			DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 			get_viewport().get_texture().get_image().save_png(path)
@@ -382,7 +547,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_mode(MODES[(MODES.find(mode) + 1) % MODES.size()])
 		KEY_SPACE:
 			_t = 0.0
+		KEY_R:      # reveal (or hide again) the winner in the bout's name
+			if not names.is_empty():
+				names_when = "before" if names_when == "after" else "after"
+				_show_names(names)
 		KEY_N:
+			bout = ""
+			names = {}
+			for c in names_box.get_children():
+				c.queue_free()
 			a_id = ""
 			b_id = ""
 			_pick_pair()
