@@ -12,10 +12,18 @@ extends Node3D
 ##
 ## The winner is always the left-hand wrestler at the start (prefix "a_").
 ##
+## `--no-clear` leaves the arms as the poses set them (posed_wrestler.gd clear() swings them out of
+## the bodies they cut into, 2026-12-27: the new body's deeper belly had swallowed ~45 poses' arms), to
+## compare; `--clear-log` prints each arm's turn and its cut before / after.
+##
 ## Controls: drag orbit | wheel zoom | ↑ ↓ previous / next kimarite | N new pair
 ## Stills: `-- --kimarite=ID --shot=/abs/out.png` saves one frame and quits;
 ## `-- --sheet=/abs/dir [--only=ID,ID]` saves ID.png for every kimarite.
 ## `-- --masks[=/abs/dir] [--only=ID,ID]` bakes the kimarite deck's card art (deck_masks.gd).
+## `-- --audit=/abs/out.json [--only=ID,ID] [--pair=ID,ID] [--bodies=/abs/museum_bodies.json]` poses each kimarite and writes every
+## drawn geom's world transform and mesh, and each reach's target and where the limb ended, then
+## quits: `scripts\museum_audit.py` reads it (limbs short of their targets, bodies cutting into
+## each other), for checking the poses after a body change.
 
 const Style = preload("res://style.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -67,6 +75,7 @@ var ui: CanvasLayer
 var sheet_side := false      # sheet: the second shot of this pose, from the side
 var sheet_dir := ""
 var sheet_queue: Array = []
+var audit_path := ""
 var masks_dir = null         # --masks[=DIR]: bake the kimarite deck's card art (deck_masks.gd)
 var mask_size := Vector2i.ZERO
 var ground: Node3D
@@ -78,7 +87,11 @@ func _ready() -> void:
 	var kim = _read_json("../data/kimarite.json")
 	catalogue = kim["kimarite"]
 	categories = kim["categories"]
-	bodies = _read_json("../data/museum_bodies.json")["wrestlers"]
+	var bodies_file := "../data/museum_bodies.json"
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bodies="):     # another export (an older body, to compare)
+			bodies_file = arg.substr(9)
+	bodies = _read_json(bodies_file)["wrestlers"]
 	_build_environment()
 	ground = DohyoScene.instantiate()
 	add_child(ground)
@@ -98,6 +111,8 @@ func _ready() -> void:
 			shot["path"] = arg.substr(7)
 		elif arg.begins_with("--sheet="):
 			sheet_dir = arg.substr(8)
+		elif arg.begins_with("--audit="):
+			audit_path = arg.substr(8)
 		elif arg == "--masks" or arg.begins_with("--masks="):
 			masks_dir = arg.substr(8) if arg.length() > 8 else ""
 		elif arg.begins_with("--mask-size="):
@@ -111,7 +126,7 @@ func _ready() -> void:
 	ids.sort()
 	if want_pair != "":
 		pair = Array(want_pair.split(","))
-	elif not shot.is_empty() or sheet_dir != "" or masks_dir != null:
+	elif not shot.is_empty() or sheet_dir != "" or audit_path != "" or masks_dir != null:
 		pair = ["iron_furnace", "drifting_cloud"]
 	else:
 		pair = [ids[rng.randi() % ids.size()], ids[rng.randi() % ids.size()]]
@@ -126,6 +141,9 @@ func _ready() -> void:
 		add_child(baker)
 		baker.bake(self, masks_dir, sheet_queue, mask_size if mask_size != Vector2i.ZERO else DeckMasks.SIZE)
 		return
+	if audit_path != "":
+		_audit(sheet_queue)
+		return
 	if sheet_dir != "" and sheet_queue.is_empty():
 		for k in catalogue:
 			sheet_queue.append(k["id"])
@@ -136,7 +154,7 @@ func _ready() -> void:
 
 
 func _read_json(rel: String):
-	var path := ProjectSettings.globalize_path("res://").path_join(rel).simplify_path()
+	var path := rel if rel.is_absolute_path() else ProjectSettings.globalize_path("res://").path_join(rel).simplify_path()
 	return JSON.parse_string(FileAccess.get_file_as_string(path))
 
 
@@ -168,6 +186,9 @@ func _build_pair() -> void:
 	L = Posed.new()
 	W.build(bodies[pair[0]], "a_", geoms)
 	L.build(bodies[pair[1]], "b_", geoms)
+	var clear := not OS.get_cmdline_user_args().has("--no-clear")    # posed_wrestler.gd clear(): arms out of bodies
+	W.clear_arms = clear
+	L.clear_arms = clear
 	add_child(W)
 	add_child(L)
 	var looks: Dictionary = data["looks"]
@@ -294,6 +315,50 @@ func _take_shots(delta: float) -> void:
 	else:
 		img.save_png(shot["path"])
 		get_tree().quit()
+
+
+# ---------------------------------------------------------------------- audit
+
+## Every kimarite (or `only`) posed, its geoms and reaches written to audit_path; then quit.
+func _audit(only: Array) -> void:
+	var meshes := {}          # "a_" / "b_" + kind -> local vertices, once
+	var poses: Array = []
+	for i in catalogue.size():
+		var id := str(catalogue[i]["id"])
+		if not only.is_empty() and not only.has(id):
+			continue
+		select(i, true)
+		var entry := {"id": id, "geoms": {}, "reach": []}
+		for side in [["W", W, L], ["L", L, W]]:
+			var w = side[1]
+			for kind in w.geoms:
+				var mi: MeshInstance3D = w.geoms[kind][0]
+				var key: String = w.prefix + kind
+				if not meshes.has(key):
+					var v: Array = []
+					for x in mi.mesh.get_faces():
+						v.append([x.x, x.y, x.z])
+					meshes[key] = v
+				var xf := mi.global_transform
+				entry["geoms"][key] = [[xf.basis.x.x, xf.basis.x.y, xf.basis.x.z], [xf.basis.y.x, xf.basis.y.y, xf.basis.y.z],
+					[xf.basis.z.x, xf.basis.z.y, xf.basis.z.z], [xf.origin.x, xf.origin.y, xf.origin.z]]
+			var r: Dictionary = w.spec.get("reach", {})
+			for eff in r:
+				var tgt: Vector3 = w.target(r[eff], side[2])     # where it is now, after both reached
+				var end: Vector3
+				if eff.begins_with("hand"):
+					end = (w.geoms[eff][0] as Node3D).global_position
+				else:
+					end = (w.parts[eff] as Node3D).global_position
+				entry["reach"].append({"who": side[0], "eff": eff, "target": r[eff].map(func(x): return str(x)),
+					"want": [tgt.x, tgt.y, tgt.z], "got": [end.x, end.y, end.z]})
+		poses.append(entry)
+	var f := FileAccess.open(audit_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"pair": pair, "prefix": {"W": W.prefix, "L": L.prefix},
+		"parent": Posed.PARENT, "meshes": meshes, "poses": poses}))
+	f.close()
+	print("audit: %d poses -> %s" % [poses.size(), audit_path])
+	get_tree().quit()
 
 
 # ---------------------------------------------------------------------- scene

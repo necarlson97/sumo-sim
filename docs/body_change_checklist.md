@@ -67,7 +67,10 @@ Regenerate `data/museum_bodies.json` first (section 1); then stills of:
 
 - stat-card portrait poses (`poses.gd`, pose library `--mode=roster`): hands placed by IK on roster bodies, so a
   longer arm or lower shoulder moves them; re-save poses that now reach through the belly
-- kimarite museum `--sheet` (`kimarite_poses.gd`)
+- kimarite museum `--sheet` (`kimarite_poses.gd`), and `--audit=F:\abs\a.json` read by `scripts\museum_audit.py`
+  (limbs short of their targets, bodies cutting into each other); run it on the old export too
+  (`--bodies=`, from git) and compare: most flags are loose contacts the poses always had
+  (the museum swings arms out of bodies itself, `posed_wrestler.gd clear()`; `--no-clear` to see the poses raw)
   and the pose library's Pairs tab edits on top (`data/pair_pose_edits.json`): reaches hold onto the new bodies, but
   free limbs' joint angles and moved spots were set by eye on the old ones; check those entries (• in its list)
 - kesho-mawashi and its fringe (`kesho_mawashi.gd`, sized from the body), makuuchi dohyo-iri `--shot`
