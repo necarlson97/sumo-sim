@@ -6,7 +6,7 @@ the gate's seeds, no help), one verdict each. Paired across models by body, type
 
 Per episode: body, type, seed, ok (the drill's success), stall, loss, and "place": its pull by placement (sumo/pull_place.py:
 per class the impulse of each hand's force on B along B's facing plus down, N s, and its peak, N), whatever the switches;
-with $SUMO_PULL_POSTURE the dummy's posture and whether B went down untouched ("b_alone"), summed per posture. The switches are the environment's ($SUMO_*): the
+also the dummy's posture and whether B went down untouched ("b_alone"), summed per posture. The switches are the environment's ($SUMO_*): the
 reward's switches change nothing here but what the episode is judged on, which they don't touch."""
 import argparse
 import json
@@ -92,7 +92,7 @@ def main():
     summary["won_place"] = place_shares([e for e in eps if e["ok"]])
     summary["all_place"] = place_shares(eps)
     poses = sorted({e["posture"] for e in eps if e.get("posture")})
-    if poses:            # ($SUMO_PULL_POSTURE: per posture, success, B down untouched, and the wins' placements)
+    if poses:            # (pull's postures: per posture, success, B down untouched, and the wins' placements)
         summary["by_posture"] = {
             p: {"n": len(pe), "ok": round(sum(e["ok"] for e in pe) / len(pe), 4),
                 "b_alone": round(sum(e["b_alone"] for e in pe) / len(pe), 4),
