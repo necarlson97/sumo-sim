@@ -1,7 +1,7 @@
 extends Node3D
 ## The carry rung's marks (sumo/stages/carry.py), beside its weight gauges (weight_gauge.gd):
 ##   kg        "62 of 140 kg" over the pair: the kg of B A bears (what the clay doesn't) of what B
-##             weighs in this episode, in A's colour; a smaller "stone 200 kg" under it when the
+##             weighs in this episode, in A's colour; a smaller "41% of 200 kg" under it (the share B weighs of its own mass) when the
 ##             `carry_weight` dial has lightened B (so a light carry doesn't read as a strong one).
 ##             From 2026-12-21's replays (rows' "hold"), the drop meter as a bar under it (meter_bar.gdshader):
 ##             the share of B's weight not carried over the last `drop_dwell` s (on the clay or A's legs)
@@ -324,7 +324,7 @@ func _update_label(kg: float, clock: float, legs: float, held: float, fell := fa
 	_label.global_position = at
 	var lines: Array = []
 	if _own - _of > 0.5:
-		lines.append("stone %d kg" % roundi(_own))
+		lines.append("%d%% of %d kg" % [roundi(100.0 * _of / maxf(_own, 1e-3)), roundi(_own)])
 	if _judged:
 		if legs >= 1.0:
 			lines.append("%d kg on A's legs" % roundi(legs))

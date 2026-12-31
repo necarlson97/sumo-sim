@@ -21,9 +21,9 @@ extends Node3D
 ##             a paper-white track the whole length, filled from the bottom in B's own colour by the
 ##             share of strength taken off its giving muscles (row "weak"; 1 fills it: no
 ##             muscle left, and replays before 2026-12-16, which only said that it was)
-##   pull      pull / pull_still: an arrow from each hold on B toward A, flat along the ground's
-##             direction, as long and wide as that hand's pull on B (row "pull": minus the grip's force
-##             on A's hand along B -> A, what the yank reward and the pull assist measure), in A's
+##   pull      pull / pull_still: an arrow from each hold on B along that hand's whole force on them
+##             (row "pull" [3]: minus the grip's force on A's hand, world; replays before 2026-12-29 only its part
+##             along B -> A, what the yank reward and the pull assist measure, drawn flat), as long and wide as it, in A's
 ##             colour (solid, and wide enough that its paper edge never outweighs it: a pale or thin one read as
 ##             white, as the help's marks); the pull assist's push on top of it
 ##             dashed in the robe colour, stacked on the arrow's end (dashed: help, whatever A's colour);
@@ -466,12 +466,12 @@ func _find_pulls() -> void:
 		last = n
 
 
-## Each hold's pull on B: an arrow from the hold toward A (flat, B -> A), A's own pull solid in A's colour,
-## the assist's stacked on its end, dashed in the robe colour; a ring of
-## ticks bursting at the holds on a fresh pull.
+## Each hold's force on B: an arrow from the hold along it (the whole force, any way: up, down, sideways, a push
+## away from A; replays before 2026-12-29 have only its part toward A, drawn flat along B -> A), A's own solid in
+## A's colour, the assist's (flat, B -> A) stacked on its end, dashed in the robe colour; a ring of ticks bursting
+## at the holds on a fresh pull.
 func _draw_pull(over: Array, p: Array, t: float, cam: Camera3D) -> void:
 	var dir := Vector3(float(p[2][0]), 0.0, float(p[2][1])).normalized()
-	var own_c := a_colour
 	var burst := -1.0
 	for pt in _pull_t:
 		if t >= pt and t - pt < PULL_BURST:
@@ -483,8 +483,10 @@ func _draw_pull(over: Array, p: Array, t: float, cam: Camera3D) -> void:
 		if hd == null:
 			continue
 		var at := Vector3(hd[2][0], hd[2][1], hd[2][2])
-		var own := maxf(float(hd[0]), 0.0)
-		var assist := maxf(float(hd[1]), 0.0)
+		var own_v := dir * maxf(float(hd[0]), 0.0)
+		if hd.size() > 3:
+			own_v = Vector3(float(hd[3][0]), float(hd[3][1]), float(hd[3][2]))
+		var assist_v := dir * maxf(float(hd[1]), 0.0)
 		if burst >= 0.0:
 			var rad := lerpf(PULL_BURST_R.x, PULL_BURST_R.y, burst)
 			var c := Color(a_colour, 1.0 - burst)
@@ -492,28 +494,47 @@ func _draw_pull(over: Array, p: Array, t: float, cam: Camera3D) -> void:
 				var a := TAU * i / 8.0
 				var v := bx * cos(a) + by * sin(a)
 				over.append([PackedVector3Array([at + v * rad, at + v * (rad + 0.04)]), 0.014, c, false, true])
-		if own + assist < PULL_MIN:
+		var n := own_v.length() + assist_v.length()
+		if n < PULL_MIN:
 			continue
-		var total := minf((own + assist) / _b_weight * PULL_LEN, PULL_MAX)
-		var share := own / (own + assist)
-		var w := lerpf(PULL_W.x, PULL_W.y, clampf((own + assist) / _b_weight, 0.0, 1.0))
-		var mid := at + dir * total * share
-		var tip := at + dir * total
-		if own > 0.0:
-			over.append([PackedVector3Array([at, mid]), w, own_c, false, true])
-		if assist > 0.0:      # dashed from the own part's end, the last dash ending at the tip
-			var seg := (tip - mid).length()
+		var k := minf(n / _b_weight * PULL_LEN, PULL_MAX) / n      # m of arrow per N
+		var w := lerpf(PULL_W.x, PULL_W.y, clampf(n / _b_weight, 0.0, 1.0))
+		force_arrow(over, at, [[own_v * k, a_colour, false], [assist_v * k, robe, true]], w, cam)
+
+
+## An arrow from `at` along `segs` ([vector m, colour, dashed], laid end to end: a force and the parts stacked on it),
+## each a stroke `w` wide into `over` (this node's overlay ribbons), the head along the last one drawn, in its colour.
+func force_arrow(over: Array, at: Vector3, segs: Array, w: float, cam: Camera3D) -> void:
+	var p := at
+	var last := Vector3.ZERO
+	var head_c := a_colour
+	for sg in segs:
+		var v: Vector3 = sg[0]
+		var seg := v.length()
+		if seg < 1e-4:
+			continue
+		var along := v / seg
+		if sg[2]:      # dashed, the last dash ending at the segment's end
 			var s0 := 0.0
 			while s0 < seg:
 				var s1 := minf(s0 + PULL_DASH.x, seg)
-				over.append([PackedVector3Array([mid + dir * s0, mid + dir * s1]), w, robe, false, true])
+				over.append([PackedVector3Array([p + along * s0, p + along * s1]), w, sg[1], false, true])
 				s0 = s1 + PULL_DASH.y
-		# the arrowhead: two barbs back from the tip, across the arrow as the camera sees it
-		var side := dir.cross(cam.global_position - tip).normalized()
-		var head_c := robe if assist > 0.0 else own_c
-		var back := dir * PULL_HEAD
-		over.append([PackedVector3Array([tip - back + side * PULL_HEAD * 0.8, tip, tip - back - side * PULL_HEAD * 0.8]),
-			w, head_c, false, true])
+		else:
+			over.append([PackedVector3Array([p, p + v]), w, sg[1], false, true])
+		p += v
+		last = along
+		head_c = sg[1]
+	if last == Vector3.ZERO:
+		return
+	# the arrowhead: two barbs back from the tip, across the arrow as the camera sees it
+	var side := last.cross(cam.global_position - p)
+	if side.length() < 1e-6:      # (pointing straight at the camera)
+		side = cam.global_transform.basis.x
+	side = side.normalized()
+	var back := last * PULL_HEAD
+	over.append([PackedVector3Array([p - back + side * PULL_HEAD * 0.8, p, p - back - side * PULL_HEAD * 0.8]),
+		w, head_c, false, true])
 
 
 ## Dodge's charge lane on the clay, and the aim's tick across from A's start.

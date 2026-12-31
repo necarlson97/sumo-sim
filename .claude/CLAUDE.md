@@ -121,7 +121,7 @@ share stacked on it in the robe colour, a solid line at A's own raw share (befor
 at 0.6 (`LIFT_FREE` / `lift_gate_carried`); % under each (A's: the honest share). `--weight=0` leaves them out.
 The carry rung's replays (from 2026-12-20, `Carry.help_row` / `help_meta`) fill the same gauges (A's fill the carried
 share, no assist, the dotted line at the hold's 0.95) and add **carry marks** (`carry_marks.gd`): "39 of 63 kg" over
-the pair (kg A bears of what B weighs this episode, "stone 163 kg" under it when `carry_weight` lightened B; from
+the pair (kg A bears of what B weighs this episode, "39% of 163 kg" under it when `carry_weight` (drills' lift: `lift_weight`) lightened B; from
 2026-12-21's replays, rows' "hold" / "legs": a bar under it, the drop meter (the share not carried over the last
 1 s against `drop_share`; full: dropped), mint going to coral as it fills (`meter_bar.gdshader`), "18 kg on A's legs" (`legs_ground`) with a disc where B rests on them,
 "hold 0.8 of 1.5 s"; each gauge's solid line the running mean the rule judges against its dotted one, B's fill split
