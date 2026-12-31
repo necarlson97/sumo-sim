@@ -993,7 +993,7 @@ physics): `Poses.add_clavicles` puts the pivot into portrait.gd's and posed_wres
 pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls.
 The library's **Pairs** tab (`pair_editor.gd`; `-- --mode=pairs [--kimarite=ID | --scene=stare_down]
 [--pair=W,L] [--refs] [--overlay[=ALPHA]] [--ref=N]`) edits two-wrestler poses together on the dohyo: the kimarite
-museum's finishes and the stare-down. Drag a hand, foot, elbow, knee or the pelvis (Shift: its height). A kimarite's
+museum's finishes and the stare-down. Drag a hand, foot, elbow, knee, the head (bends the trunk: abdomen and chest, half each) or the pelvis, each in the camera's plane; a foot dragged below the clay stands flat on it; any edit pins the pelvis height ("y"), so nothing re-rests on the clay. T (the view's top-right Move / Rotate toggle, `--rotate[=W:head]`) swaps the balls for three rings round the picked one (pelvis: yaw, lean, roll; head: the trunk's twist and bends; a foot: its yaw on the clay, its three axes when free). A kimarite's
 edits go to `data/pair_pose_edits.json` (`pair_poses.gd`), laid key by key over `kimarite_poses.gd`'s pose
 (`KPoses.pose`; `code_pose` is the code alone; a null deletes), so the museum, the deck's masks and `--audit` follow;
 a hand or foot let go within 10 cm of a body becomes a reach onto that geom (geom, angle, height, out: it holds on
@@ -1005,6 +1005,16 @@ joints to poses.gd's `scene_*` poses. Revert drops an entry's edits; Copy gives 
 committed or shipped) show at the top of the tab's right panel (R, [ ] step); O lays one over the view, cropped to its shape, at the slider's
 opacity, and "Save view" keeps the camera beside it (`<photo>.view.json`), restored whenever it is overlaid.
 `--pair-selftest --pair-edits=F:\abs\scratch.json` drives the real drag handlers unattended and prints what each stored.
+**Grip entries** (the list's top, `--grip=ID [--grip-pair=A,B]`; `grip_poses.gd`): the grip rung's poses
+(docs/grip_rung.md), A against the stone B, B exactly as the sim holds it (posed_wrestler.gd's "frame" spec: each part
+where `scripts\grip_poses.py --build` found it, per eval body and posture, `data/grip_stones.json`; bodies
+`data/grip_bodies.json`), not draggable. Edits go to the pair edits file's "grips": median : median is the base, any
+other pairing its own layer over it; A's "at" is stored as the gap between the bellies' fronts and its "y" as a share of
+its standing pelvis height, so a pose carries to every pairing. Each grip has one B posture, the one that invites it,
+for every pairing (the file's "grip_postures", set by the tab's posture picker;
+`sumo/grip_menu.posture_of` the Python side): the rung draws B in it with jitter, never in another. "Export grips for the lab" (or `--grip-export[=A,..]
+[--grip-only=g,..]`, ~20 s for all) writes `data/grip_poses_solved.json`: per grip and "A:B@posture" A's hands, elbows,
+shoulders, knees, feet, head, chest and pelvis in B's heading frame, for the reach lab.
 
 The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
 seeded archipelago with each stable's dot and the subway, seen tilted: land

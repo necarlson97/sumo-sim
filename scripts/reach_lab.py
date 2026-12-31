@@ -32,7 +32,7 @@ feet, recover.xcom_k <= 0: A would stay up were B to let go; a hang off the ston
 FIRM (a candidate pass): placed, both on >= --firm-s s unbroken, a balanced mean pull of at least --firm-w x A's
 weight, A up to the end.
 
-    .venv\\Scripts\\python.exe scripts\\reach_lab.py [--n 2] [--types pull] [--postures own,arms_up,lean,upright,reach]
+    .venv\\Scripts\\python.exe scripts\\reach_lab.py [--n 2] [--types pull] [--postures own,arms_up,lean,upright,reach | grip]
         [--plans own,belt_any,...] [--start stand|moment] [--dummy stone|statue|rung] [--free-a] [--model ZIP]
         [--procs 5] [--record N] [--out runs\\reach_lab\\NAME]
 
@@ -59,7 +59,7 @@ GAP = {"belt_any": 0.15, "belt_lift": 0.05, "wrists_each": 0.35, "wrist_two": 0.
        "hook_chest": 0.08, "hook_pelvis": 0.05, "own": 0.15}   # m between the trunks' fronts (the stand start)
 # A's posture while reaching (the deep grips): (pelvis pitch action, forward; hips lowered, m). The spots behind B sit
 # 0.73-0.9 m from the shoulder against a 0.68 m arm (median on median): the chest leans in and the hips sink
-LEAN_IN = {"belt_lift": (0.6, 0.15), "hook_pelvis": (0.6, 0.15), "hug": (0.5, 0.1), "hook_chest": (0.0, -0.05),
+LEAN_IN = {"belt_lift": (0.6, 0.15), "hook_pelvis": (0.6, 0.15), "hug": (0.5, 0.1), "hook_chest": (0.4, 0.0),
            "hook_head": (0.0, -0.1)}
 SETTLE = 0.4           # s B taking its posture (A the policy) before the reach (the stand start)
 WP_NEAR = 0.07         # m: a hand moves on to its next waypoint this near it
@@ -70,7 +70,14 @@ PLACED_S = 0.2         # s both on the grip before the test pull
 PULL_IN, PULL_DOWN, PULL_SINK, PULL_LEAN, PULL_RISE = 0.39, 0.41, 0.3, 0.35, 0.18
 # the test pull's downward part per grip (m; else PULL_DOWN): a hand hooked behind the hips or round the belly is
 # dragged off the bottom by a downward pull (runs/reach_lab/grips_in2 hook_pelvis sheet), so those pull in only
-PULL_DOWN_BY = {"belt_lift": 0.0, "hook_pelvis": 0.0}      # (the hug pulled 5x more with it: kept)
+HOOK_PART = {"hook_chest": "chest", "hook_head": "head", "hook_pelvis": "mawashi"}   # hooks pull along the hand's
+# inward normal on this part (toward its axis), from where the hand was placed: straight along B's facing slid them
+# round B's sides and off
+PULL_BODY = {"hook_chest": (0.0, 0.0), "hook_head": (0.0, 0.0)}   # (lean, sink) in the
+# test pull: a hook pulls with its arms, the body kept in (leaning back or sinking took the hands past their reach,
+# round B's sides and off: hook_chest 880 N without, 150 with)
+SWIVEL = {"hook_chest": 0.8, "hook_head": 0.8}   # the elbows swung out and up (A_SWIVEL) to wrap round B's arms / head
+PULL_DOWN_BY = {"belt_lift": 0.0, "hook_pelvis": 0.0, "hook_chest": 0.1}      # (the hug pulled 5x more with it: kept)
 AFTER = 1.0            # s watched after the hold
 
 
@@ -81,6 +88,25 @@ def _target(A, d, a, h, p):
     off[1] *= A.mirror_y[h]
     a[A_TARGETS.start + 3 * h:A_TARGETS.start + 3 * h + 3] = np.clip(
         np.where(off >= 0, off / A.t_pos[h], off / A.t_neg[h]), -1, 1)
+
+
+def gm_grips():
+    from sumo import grip_menu as gm
+    return gm.GRIPS
+
+
+def _guard(env, a):
+    """A's hands up in front of B's chest, apart, open (the settle's)."""
+    from sumo import grip_menu as gm
+    from sumo.wrestler import A_GRIP
+    d, A = env.data, env.me
+    c, ax, r, h = gm._cap(env, "chest")
+    s_ = gm._lat(ax)
+    for h_, sg in ((0, 1.0), (1, -1.0)):
+        p = [c + (r + 0.2) * gm.fwd(env) + k * 0.2 * s_ - 0.05 * gm.UP for k in (1.0, -1.0)]
+        hand = d.site_xpos[A.site["hand_" + "lr"[h_]]]
+        _target(A, d, a, h_, min(p, key=lambda q: float(np.linalg.norm(q - hand))))
+        a[A_GRIP.start + h_] = -1.0
 
 
 def _gap(env):
@@ -207,11 +233,14 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
     from sumo import grip_menu as gm
     from sumo import pull_place as pp
     from sumo.recover import xcom_k
-    from sumo.wrestler import A_EFFORT, A_GRIP, A_HEIGHT, A_PELVIS, HEIGHT_RANGE
+    from sumo.wrestler import A_EFFORT, A_GRIP, A_HEIGHT, A_PELVIS, A_SWIVEL, HEIGHT_RANGE
     d, A = env.data, env.me
     env._lab_a_at = d.xipos[A.b["pelvis"]][:2].copy() if hold_a else None
-    while env.t < settle - 1e-9:      # (the policy keeps A: held on its own targets the human body sags and steps back)
-        env.step(np.array(pol(env.observe(0)), float))
+    while env.t < settle - 1e-9:      # (the policy keeps A: held on its own targets the human body sags and steps back;
+        a = np.array(pol(env.observe(0)), float)      # its hands kept up in front of B's chest, a guard: its own reach
+        if plan in gm_grips():                          # left them anywhere, a hook's under B's arm behind it)
+            _guard(env, a)
+        env.step(a)
     head0 = None
     w_a = float(sum(env.model.body_mass[b] for b in A.body_ids)) * 9.81
     grip = plan if plan in gm.GRIPS else None
@@ -257,16 +286,27 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
                 last = wi[h] == len(path) - 1
                 if t_placed is not None:   # the test pull: drawn along B's facing and down from the spot
                     k = min(1.0, (env.t - t_placed) / PULL_RISE)
-                    spot = spot + k * (PULL_IN * gm.fwd(env) - np.array([0.0, 0.0, PULL_DOWN_BY.get(plan, PULL_DOWN)]))
+                    way = PULL_IN * gm.fwd(env)
+                    if plan in HOOK_PART:  # (a hook: in along its normal from where the hand was placed)
+                        c, ax, _, hh = gm._cap(env, HOOK_PART[plan])
+                        n = c + np.clip((hand0[h] - c) @ ax, -hh, hh) * ax - hand0[h]
+                        n[2] = 0.0
+                        way = PULL_IN * n / max(float(np.linalg.norm(n)), 1e-6)
+                        spot = hand0[h]
+                    spot = spot + k * (way - np.array([0.0, 0.0, PULL_DOWN_BY.get(plan, PULL_DOWN)]))
                 _target(A, d, a, h, spot)
                 a[A_EFFORT.start + h] = 1.0
                 g = A.grips[h]
                 ok = gm.hand_ok(env, grip, h, on_now[h], arm)
                 if g.active and g.body in env.opp.body_ids and last and not ok and t_placed is None:
                     g.reset()           # (a hold off the grip's region: let go)
-                close = (spec["grip"] == "close" and last
-                         and (np.linalg.norm(hand - path[-1]) < GRIP_NEAR or ok or g.active))
+                near = np.linalg.norm(hand - path[-1]) < GRIP_NEAR
+                close = (spec["grip"] == "close" and last        # (a hook closes only at its point: on the region
+                         and (near or g.active or (ok and plan not in HOOK_PART)))   # anywhere, hook_pelvis held
+                # its hands at the belt's back corners and they never slid on to the rear)
                 a[A_GRIP.start + h] = 1.0 if close else -1.0
+            if plan in SWIVEL:
+                a[A_SWIVEL] = SWIVEL[plan]
             if t_placed is None and plan in LEAN_IN:       # (leaning in and sinking to reach round B)
                 lean, sink = LEAN_IN[plan]
                 k = min(1.0, (env.t - t0) / 0.3)
@@ -274,8 +314,9 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
                 a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * sink / HEIGHT_RANGE, -1.45, 1.0))
             if t_placed is not None:
                 k = min(1.0, (env.t - t_placed) / PULL_RISE)
-                _target(A, d, a, 4, head0 + k * PULL_LEAN * gm.fwd(env))      # (the head back, along B's facing)
-                a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * PULL_SINK / HEIGHT_RANGE, -1.45, 1.0))
+                lean, sink = PULL_BODY.get(plan, (PULL_LEAN, PULL_SINK))
+                _target(A, d, a, 4, head0 + k * lean * gm.fwd(env))      # (the head back, along B's facing)
+                a[A_HEIGHT] = float(np.clip(a[A_HEIGHT] - k * sink / HEIGHT_RANGE, -1.45, 1.0))
         env.step(a)
         F, on = pp.hand_forces(env)
         c = [pp.classify(env, h, on[h]) for h in (0, 1)]
@@ -298,6 +339,7 @@ def _play(env, pol, plan, a_hold, reach_s, settle=0.0, hold_a=False):
                 t_placed = env.t
                 env._lab_a_at = None
                 head0 = d.site_xpos[A.site["head"]].copy()
+                hand0 = [d.site_xpos[A.site["hand_" + "lr"[h]]].copy() for h in range(2)]
                 miss = None
             if t_placed is None and env.t > t0 + reach_s - env.dt * 1.5:
                 paths = gm.slots(env, grip, arm)
@@ -354,6 +396,10 @@ def _body(job):
     from sumo.replay import export_replay
     from sumo.stages.drills import Drills
     ladder.WRESTLER = wrestler
+    from sumo import grip_menu as gm
+    own_posture = postures == ["grip"]                 # each grip only in its own posture (gm.posture_of)
+    if own_posture:
+        postures = list(POSTURES)
     Drills.POSTURE_DIMS["reach"] = REACH_DIMS          # (this worker only: the lab's posture for the rung dummy)
     Drills.pull_postures = dict(Drills.pull_postures, reach=0.0)
     pol = FrozenPolicy(model)
@@ -398,6 +444,8 @@ def _body(job):
                 rec = rec_n > 0 and i < rec_n
                 if start == "stand":
                     for plan in plans:
+                        if own_posture and plan in gm.GRIPS and gm.posture_of(plan) != posture:
+                            continue           # (--postures grip: each grip in its own posture only)
                         setup(typ, posture, seed, rec)
                         _stand(env, GAP.get(plan, 0.15))
                         r = base | _play(env, pol, plan, a_hold, reach_s, SETTLE, hold_a and dummy == "stone")
@@ -411,6 +459,8 @@ def _body(job):
                     rows.append(base | {"err": why})
                     continue
                 for plan in plans:
+                    if own_posture and plan in gm.GRIPS and gm.posture_of(plan) != posture:
+                        continue
                     env.restore(snap)
                     env.play_on = True
                     r = base | _play(env, pol, plan, a_hold, reach_s)
@@ -446,7 +496,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--n", type=int, default=3, help="seeds per eval body, type and posture")
     ap.add_argument("--types", default="pull")
-    ap.add_argument("--postures", default=",".join(POSTURES))
+    ap.add_argument("--postures", default=",".join(POSTURES),
+                    help="B's postures, or 'grip': each grip in its own one (grip_menu.posture_of, the rung's)")
     ap.add_argument("--plans", default="own," + ",".join(GRIP_NAMES))
     ap.add_argument("--start", default="stand", choices=("stand", "moment"),
                     help="stand: the pair placed face to face at each grip's GAP, both held SETTLE s; moment: the live "

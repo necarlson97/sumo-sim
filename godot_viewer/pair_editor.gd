@@ -3,10 +3,11 @@ extends Control
 ## kimarite museum's finishes (kimarite_poses.gd) and posed scenes' pairs (the stare-down).
 ##
 ##   godot --path godot_viewer res://pose_library.tscn -- --mode=pairs [--kimarite=ID | --scene=stare_down]
-##       [--pair=WINNER,LOSER] [--refs] [--overlay[=ALPHA]] [--ref=N] [--shot=F:\abs\out.png]
+##       [--pair=WINNER,LOSER] [--refs] [--overlay[=ALPHA]] [--ref=N] [--rotate[=W:head]] [--shot=F:\abs\out.png]
 ##
 ## Drag the balls (blue the winner's, lilac the loser's; the scene's first body / second): a hand
-## or foot, an elbow or knee, the pelvis. Letting go saves.
+## or foot, an elbow or knee, the head, the pelvis, each in the camera's plane. Letting go saves.
+## Any edit pins the pelvis height where it stands ("y"): nothing rests on the clay by itself any more.
 ##   Kimarite: edits go to data/pair_pose_edits.json, laid over kimarite_poses.gd's pose
 ##   (pair_poses.gd), so the museum, the deck's card art (`--masks`) and the museum audit follow.
 ##   A hand or foot let go within SNAP of a body becomes a reach onto that geom (opponent's
@@ -14,8 +15,10 @@ extends Control
 ##   on it in the wrestler's heading frame; anywhere else the limb goes free and keeps its
 ##   joint angles (Shift on release, or "Snap" off, always lets go). An elbow / knee on a reaching
 ##   limb sets where it points ("pole_*"), on a free one bends it with the hand / foot held. The
-##   pelvis moves the wrestler over the clay; Shift-drag raises / lowers it ("y" if the pose fixes
-##   the height, else "lift").
+##   pelvis moves the wrestler ("at" and "y"); the head bends the trunk (abdomen and chest, half
+##   each). A foot dragged below the clay stands flat on it.
+##   The view's Move / Rotate toggle (T) swaps the balls for three rings round the picked ball
+##   (pelvis, head, a foot): drag one to turn that part about its axis (_toggle_rotate).
 ##   Scenes: where each body stands goes to the same file (stare_down.gd's SPOTS are the
 ##   defaults); joints, and the pelvis's height, go to the body's poses.gd "scene_<id>" pose
 ##   (the library's Save), as the single-pose view edits them. Limbs are always free there.
@@ -32,7 +35,7 @@ extends Control
 ##
 ## Camera: left-drag on empty space or right-drag turns, middle-drag pans, wheel dollies,
 ## Ctrl+wheel the lens, Home the pose's own view. Keys: ↑ ↓ entry | Tab winner / loser | Q E turn
-## the selected one 5° | R refs | O overlay | [ ] photo | Ctrl+Z undo | Esc back to the wrestlers.
+## the selected one 5° | T move / rotate | R refs | O overlay | [ ] photo | Ctrl+Z undo | Esc back to the wrestlers.
 
 signal back
 
@@ -40,6 +43,7 @@ const Style = preload("res://style.gd")
 const Posed = preload("res://posed_wrestler.gd")
 const KPoses = preload("res://kimarite_poses.gd")
 const PairPoses = preload("res://pair_poses.gd")
+const GripPoses = preload("res://grip_poses.gd")
 const Poses = preload("res://poses.gd")
 const StareDown = preload("res://stare_down.gd")
 const DohyoScene = preload("res://dohyo.tscn")
@@ -50,7 +54,9 @@ const DEFAULT_PAIR := ["iron_furnace", "drifting_cloud"]   # the museum's fixed 
 const SIDES := ["W", "L"]
 const HANDLE_COLOR := {"W": Color(0.55, 0.75, 1.0, 0.55), "L": Color(0.82, 0.66, 1.0, 0.55)}
 const HOVER := Color("ffd23f")
-const KINDS := ["hand_l", "hand_r", "elbow_l", "elbow_r", "foot_l", "foot_r", "knee_l", "knee_r", "pelvis"]
+const KINDS := ["hand_l", "hand_r", "elbow_l", "elbow_r", "foot_l", "foot_r", "knee_l", "knee_r", "head", "pelvis"]
+const RING_R := {"pelvis": 0.32, "head": 0.22, "foot": 0.16}    # m, the rotate mode's rings
+const RING_COLORS := [Color("ff8a7a"), Color("6fd4a0"), Color("7fb0ff")]
 const J_PARTS := ["pelvis", "abdomen", "chest", "head", "clavicle_l", "clavicle_r", "upper_arm_l", "upper_arm_r",
 	"forearm_l", "forearm_r", "thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]
 const CHAIN := {"hand_l": ["upper_arm_l", "forearm_l"], "hand_r": ["upper_arm_r", "forearm_r"],
@@ -71,6 +77,7 @@ var entry := 0
 var museum_bodies := {}
 var scene_bodies := {}
 var pair: Array = DEFAULT_PAIR.duplicate()
+var grip_pair: Array = ["median", "median"]     # Grip entries: A body, B body (grip_poses.gd)
 var figs := {}                # "W" / "L" -> posed_wrestler.gd
 var body_ids := {}            # "W" / "L" -> body id (scenes: the body whose pose it is)
 var sel := "W"
@@ -82,6 +89,11 @@ var _temp := {}               # a drag's spec overrides, over the stored pose, u
 var _drag := {}
 var _hover := ""
 var _handles := {}            # "W:hand_l" -> [MeshInstance3D, StandardMaterial3D]
+var rotate_mode := false      # the Move / Rotate toggle: rings round one ball in place of the balls
+var _ring_key := ""           # the ball whose rings show ("W:pelvis")
+var _rings: Array = []        # 3 x [MeshInstance3D, StandardMaterial3D]
+var _mode_btn: Button
+var _feet_note := ""          # _feet_check's last finding (feet short of the clay)
 var _undo: Array = []
 var _save_in := -1.0          # s until a spin box's edit is written (and the pair posed with clear() again)
 var _fast := false            # pose without clear() (a drag / spin edit under way): see _repose
@@ -107,13 +119,14 @@ var _shown: Array = []        # entry indices in the list, after the filter
 var _pick_w: OptionButton
 var _pick_l: OptionButton
 var _pair_row: Control
+var _grip_row: Control
+var _g_picks := {}           # "a" / "b" / "posture" -> OptionButton
 var _title: Label
 var _status: Label
 var _side_btns := {}
 var _spec_spins := {}         # field -> SpinBox
 var _pose_spins := {}         # "shift_x", "shift_z", "view" -> SpinBox
 var _pose_box: Control
-var _fixed_y: CheckBox
 var _j_spins := {}            # part -> [SpinBox x3]
 var _reach_label: Label
 var _loading := false
@@ -145,6 +158,9 @@ func _ready() -> void:
 	var sb = _read_json("../data/scene_bodies.json")
 	if sb is Dictionary:
 		scene_bodies = sb["wrestlers"]
+	if GripPoses.ready():
+		for g in GripPoses.GRIPS:
+			entries.append({"kind": "grip", "id": g, "label": "Grip: " + GripPoses.LABELS[g]})
 	for k in catalogue:
 		entries.append({"kind": "kimarite", "id": k["id"], "label": str(k["id"]).capitalize()})
 	if scene_bodies.has("stare_heavy"):
@@ -155,6 +171,10 @@ func _ready() -> void:
 			start = arg.substr(11)
 		elif arg.begins_with("--scene="):
 			start = "scene:" + arg.substr(8)
+		elif arg.begins_with("--grip="):
+			start = "grip:" + arg.substr(7)
+		elif arg.begins_with("--grip-pair="):
+			grip_pair = Array(arg.substr(12).split(","))
 		elif arg.begins_with("--pair="):
 			pair = Array(arg.substr(7).split(","))
 		elif arg == "--refs":
@@ -168,7 +188,7 @@ func _ready() -> void:
 			ref_i = int(arg.substr(6))
 	for i in entries.size():
 		var e: Dictionary = entries[i]
-		if e["id"] == start or ("scene:" + str(e["id"])) == start:
+		if (e["kind"] != "grip" and e["id"] == start) or (str(e["kind"]) + ":" + str(e["id"])) == start:
 			entry = i
 	for i in 2:
 		if not museum_bodies.has(pair[i]):
@@ -188,8 +208,18 @@ func open(still := "") -> void:
 	shot = still
 	visible = true
 	_show(true)
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--rotate" or arg.begins_with("--rotate="):     # start in rotate mode (=W:head: those rings)
+			_toggle_rotate()
+			if arg.length() > 9:
+				_ring_key = arg.substr(9)
+				_place_handles()
 	if OS.get_cmdline_user_args().has("--pair-selftest"):
 		_selftest()
+	elif Array(OS.get_cmdline_user_args()).any(func(a) -> bool: return str(a).begins_with("--grip-export")):
+		await get_tree().process_frame
+		_grip_export()
+		get_tree().quit()
 
 
 ## `--pair-selftest` (with `--pair-edits=F:\abs\scratch.json`): drags through the real handlers,
@@ -209,8 +239,15 @@ func _selftest() -> void:
 	_fast = false
 	var steps := [["W", "hand_l", Vector3(0, 0.03, 0.02), false], ["L", "hand_r", Vector3(-0.1, 0.45, 0.3), false],
 		["W", "pelvis", Vector3(0.1, 0, 0), false], ["W", "elbow_r", Vector3(0, 0.3, 0), false], ["L", "elbow_l", Vector3(0, 0.3, 0), false],
-		["W", "foot_r", Vector3(-0.1, 0.0, 0.05), false]]
+		["W", "foot_r", Vector3(-0.1, 0.0, 0.05), false], ["W", "head", Vector3(0.12, -0.06, 0.0), false],
+		["W", "foot_l", Vector3(0.05, -0.4, 0.0), false],
+		# the feet check: a foot let go free 25 cm up, the pelvis raised (the clay foot falls short), then lowered
+		# 60 cm (the free foot is pushed into the clay and put on it)
+		["W", "foot_r", Vector3(0.0, 0.25, 0.0), true], ["W", "pelvis", Vector3(0.0, 0.3, 0.0), false],
+		["W", "pelvis", Vector3(0.0, -0.6, 0.0), false]]
 	for st in steps:
+		if _is_grip() and st[0] == "L":
+			continue
 		var key: String = st[0] + ":" + st[1]
 		var from: Vector3 = (_handles[key][0] as Node3D).global_position
 		var a := _cam.unproject_position(from)
@@ -234,7 +271,28 @@ func _selftest() -> void:
 			print("selftest elbow bend %.0f deg" % rad_to_deg(fa.basis.get_rotation_quaternion().get_angle()))
 		print("selftest %s: moved %.3f m (asked %.3f, %.3f while held) | %s" % [key, at.distance_to(from),
 			(st[2] as Vector3).length(), mid_at.distance_to(from), _status.text])
-	print("selftest edits: ", JSON.stringify(PairPoses._encode(PairPoses.all()["kimarite"].get(_e()["id"], {}))))
+	print("selftest foot_l height %.3f, foot_r %.3f (the clay's ankle 0.08)" % [(figs["W"].parts["foot_l"] as Node3D).global_position.y,
+		(figs["W"].parts["foot_r"] as Node3D).global_position.y])
+	# rotate mode: each ring of the pelvis, then the head's bend, turned ~30 degrees
+	_toggle_rotate()
+	for rk in ["W:pelvis", "W:head"]:
+		_ring_key = rk
+		_place_handles()
+		var axes := _ring_axes(rk)
+		for i in axes.size():
+			_place_handles()
+			var mi: MeshInstance3D = _rings[i][0]
+			var b := mi.global_basis
+			var a0 := _cam.unproject_position(mi.global_position + b.x * cos(0.3) + b.z * sin(0.3))
+			var a1 := _cam.unproject_position(mi.global_position + b.x * cos(0.8) + b.z * sin(0.8))
+			var before_y: float = (figs["W"].pelvis as Node3D).global_position.y
+			_drag_start("ring:%d" % i, a0, false)
+			_drag_to(a1)
+			_drag_end(false)
+			print("selftest ring %s %s: %s | pelvis y moved %.3f" % [rk, axes[i][1], _status.text,
+				(figs["W"].pelvis as Node3D).global_position.y - before_y])
+	_toggle_rotate()
+	print("selftest edits: ", JSON.stringify(PairPoses._encode(_entry_edit())))
 	var before := JSON.stringify(PairPoses._encode(PairPoses.all()))
 	_undo_last()
 	print("selftest undo changed the edits: ", before != JSON.stringify(PairPoses._encode(PairPoses.all())))
@@ -249,10 +307,92 @@ func _selftest() -> void:
 	get_tree().quit()
 
 
+# ---------------------------------------------------------------------- grip export
+
+const EXPORT_POINTS := {"hand_l": "hand_l", "hand_r": "hand_r", "elbow_l": "forearm_l", "elbow_r": "forearm_r",
+	"shoulder_l": "upper_arm_l", "shoulder_r": "upper_arm_r", "foot_l": "foot_l", "foot_r": "foot_r",
+	"knee_l": "shin_l", "knee_r": "shin_r", "head": "head", "pelvis": "pelvis", "chest": "chest"}
+
+
+## Every grip x pairing (B in the grip's posture) posed as the tab shows it (arm clearance on), A's points written in B's heading
+## frame (viewer axes: +x B's forward, +y up, -z B's left) to data/grip_poses_solved.json, with each spec, for
+## scripts/reach_lab.py to drive A to (scripts/grip_poses.py --show). `--grip-export[=A,..]`: those A bodies only.
+func _grip_export() -> void:
+	var keep_e := entry
+	var keep_pair := grip_pair.duplicate()
+	var a_ids: Array = GripPoses.body_ids()
+	var only: Array = GripPoses.GRIPS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--grip-export="):
+			a_ids = Array(arg.substr(14).split(","))
+		elif arg.begins_with("--grip-only="):
+			only = Array(arg.substr(12).split(","))
+	var out := {}
+	var t0 := Time.get_ticks_msec()
+	for i in entries.size():
+		if entries[i]["kind"] != "grip" or not only.has(entries[i]["id"]):
+			continue
+		entry = i
+		var g: String = entries[i]["id"]
+		out[g] = {}
+		for a in a_ids:
+			for b in GripPoses.body_ids():
+				grip_pair = [a, b]
+				var t1 := Time.get_ticks_msec()
+				_show()
+				var t2 := Time.get_ticks_msec()
+				for post in [GripPoses.posture_of(g)]:    # (the grip's own posture: the rung's)
+					_repose()
+					var fw = figs["W"]
+					var inv: Transform3D = (figs["L"] as Node3D).global_transform.affine_inverse()
+					var pts := {}
+					for k in EXPORT_POINTS:
+						var n: String = EXPORT_POINTS[k]
+						var w: Vector3 = (fw.geoms[n][0] as Node3D).global_position if k.begins_with("hand") \
+							else (fw.parts[n] as Node3D).global_position
+						var q: Vector3 = inv * w
+						pts[k] = [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001)]
+					var sp: Dictionary = _pose()["W"]
+					out[g]["%s:%s@%s" % [a, b, post]] = {"points": pts, "spec": PairPoses._encode(sp)}
+				printt("grip export", g, a, b, "show ms", t2 - t1, "poses ms", Time.get_ticks_msec() - t2)
+		print("grip export %s: %d poses (%.0f s)" % [g, out[g].size(), (Time.get_ticks_msec() - t0) / 1000.0])
+	var path := ProjectSettings.globalize_path("res://").path_join(GripPoses.SOLVED).simplify_path()
+	var all := {}            # (a partial export, --grip-only / --grip-export=A, merges into what's there)
+	if FileAccess.file_exists(path):
+		var old = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if old is Dictionary and old.get("grips") is Dictionary:
+			all = old["grips"]
+	for g in out:
+		if not all.has(g):
+			all[g] = {}
+		for k in (all[g] as Dictionary).keys():     # this export's A bodies replace their old entries (other postures too)
+			if a_ids.has(str(k).get_slice(":", 0)):
+				(all[g] as Dictionary).erase(k)
+		for k in out[g]:
+			all[g][k] = out[g][k]
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"frame": "B heading, viewer axes (+x forward, +y up, -z left)", "grips": all}))
+	f.close()
+	entry = keep_e
+	grip_pair = keep_pair
+	_show()
+	_say("exported %d grips to %s" % [out.size(), GripPoses.SOLVED])
+	print("grip export -> ", path)
+
+
 # ---------------------------------------------------------------------- the pair
 
 func _e() -> Dictionary:
 	return entries[entry]
+
+
+func _is_grip() -> bool:
+	return _e()["kind"] == "grip"
+
+
+## The grip layer edits go to: the pairing's, or the base's for median : median.
+func _grip_key() -> String:
+	return GripPoses.key(grip_pair[0], grip_pair[1])
 
 
 func _is_scene() -> bool:
@@ -286,6 +426,9 @@ func _show(home := false) -> void:
 		src = scene_bodies
 		var ids: Array = StareDown.SPOTS.keys()
 		body_ids = {"W": ids[0], "L": ids[1]}
+	elif _is_grip():
+		src = GripPoses.bodies
+		body_ids = {"W": grip_pair[0], "L": grip_pair[1]}
 	else:
 		src = museum_bodies
 		body_ids = {"W": pair[0], "L": pair[1]}
@@ -312,7 +455,7 @@ func _show(home := false) -> void:
 			f.look_target = figs["L" if s == "W" else "W"].geoms["head"][0]
 	for s in SIDES:
 		for kind in KINDS:
-			var r := 0.075 if kind == "pelvis" else 0.045
+			var r := 0.075 if kind == "pelvis" else (0.06 if kind == "head" else 0.045)
 			var mat := StandardMaterial3D.new()
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -326,10 +469,38 @@ func _show(home := false) -> void:
 			mi.mesh = ball
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.visible = not OS.get_cmdline_user_args().has("--no-hints")
+			mi.visible = not OS.get_cmdline_user_args().has("--no-hints") and not (_is_grip() and s == "L")
 			_world.add_child(mi)
 			_handles[s + ":" + kind] = [mi, mat]
-	_pair_row.visible = not _is_scene()
+	_rings = []
+	for i in 3:
+		var rmat := StandardMaterial3D.new()
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.no_depth_test = true
+		rmat.render_priority = 11
+		rmat.albedo_color = Color(RING_COLORS[i], 0.95)
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.9
+		torus.outer_radius = 1.0
+		torus.rings = 48
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = torus
+		rmi.material_override = rmat
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rmi.visible = false
+		_world.add_child(rmi)
+		_rings.append([rmi, rmat])
+	if _ring_key != "" and not _handles.has(_ring_key):
+		_ring_key = ""
+	if _is_grip() and _ring_key.begins_with("L:"):
+		_ring_key = "W:pelvis"
+	_pair_row.visible = not _is_scene() and not _is_grip()
+	_grip_row.visible = _is_grip()
+	if _is_grip() and _g_picks.has("posture"):
+		(_g_picks["posture"] as OptionButton).select(maxi(0, GripPoses.postures.find(GripPoses.posture_of(_e()["id"]))))
+	if _is_grip():
+		sel = "W"
 	_repose()
 	if home:
 		_home_view()
@@ -347,6 +518,8 @@ func _pose() -> Dictionary:
 		for s in SIDES:
 			var id: String = body_ids[s]
 			p[s] = StareDown.spec(id, Poses.table().get(Poses.SCENE + id, {}), scene_bodies[id])
+	elif _is_grip():
+		p = GripPoses.pose(_e()["id"], grip_pair[0], grip_pair[1])
 	else:
 		p = KPoses.pose(_e()["id"])
 	return PairPoses.overlay(p, _temp) if not _temp.is_empty() else p
@@ -368,7 +541,7 @@ func _repose() -> void:
 	if figs.is_empty():
 		return
 	for s in SIDES:
-		figs[s].set("clear_arms", not _fast and not _is_scene())
+		figs[s].set("clear_arms", not _fast and not _is_scene() and not (_is_grip() and s == "L"))
 	var p := _pose()
 	figs["W"].place(_spec(p, "W"))
 	figs["L"].place(_spec(p, "L"))
@@ -383,6 +556,7 @@ func _place_handles() -> void:
 		var s: String = key.get_slice(":", 0)
 		var kind: String = key.get_slice(":", 1)
 		(_handles[key][0] as Node3D).global_position = _handle_at(figs[s], kind)
+	_update_rings()
 
 
 func _handle_at(f, kind: String) -> Vector3:
@@ -395,6 +569,8 @@ func _handle_at(f, kind: String) -> Vector3:
 		return (f.parts["foot" + side] as Node3D).global_position
 	if kind.begins_with("knee"):
 		return (f.parts["shin" + side] as Node3D).global_position
+	if kind == "head":
+		return (f.geoms["head"][0] as Node3D).global_position
 	return (f.pelvis as Node3D).global_position
 
 
@@ -487,6 +663,14 @@ func _on_input(ev: InputEvent) -> void:
 func _pick(px: Vector2) -> String:
 	var best := ""
 	var best_d := PICK_PX * float(_vp.size.y) / maxf(_vpc.size.y, 1.0)
+	if rotate_mode:
+		for i in _rings.size():
+			var d := _ring_px(i, px)
+			if d < best_d:
+				best = "ring:%d" % i
+				best_d = d
+		if best != "":
+			return best
 	for key in _handles:
 		var mi: MeshInstance3D = _handles[key][0]
 		if not mi.visible or _cam.is_position_behind(mi.global_position):
@@ -505,9 +689,14 @@ func _set_hover(key: String) -> void:
 		return
 	if _handles.has(_hover):
 		(_handles[_hover][1] as StandardMaterial3D).albedo_color = HANDLE_COLOR[_hover.get_slice(":", 0)]
+	if _hover.begins_with("ring:"):
+		var i := int(_hover.get_slice(":", 1))
+		(_rings[i][1] as StandardMaterial3D).albedo_color = Color(RING_COLORS[i], 0.95)
 	_hover = key
 	if _handles.has(key):
 		(_handles[key][1] as StandardMaterial3D).albedo_color = Color(HOVER, 0.9)
+	elif key.begins_with("ring:"):
+		(_rings[int(key.get_slice(":", 1))][1] as StandardMaterial3D).albedo_color = Color(HOVER, 1.0)
 	_vpc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if key != "" else Control.CURSOR_ARROW
 
 
@@ -517,22 +706,24 @@ func _on_plane(px: Vector2) -> Vector3:
 
 
 func _drag_start(key: String, px: Vector2, shift: bool) -> void:
+	if key.begins_with("ring:"):
+		_ring_start(int(key.get_slice(":", 1)), px)
+		return
 	var s := key.get_slice(":", 0)
 	var kind := key.get_slice(":", 1)
+	if _is_grip() and s == "L":
+		return           # (the stone B: posed by the sim, scripts/grip_poses.py)
 	_select(s)
+	if rotate_mode:      # a ball in rotate mode picks whose rings show
+		_ring_key = key
+		_place_handles()
+		return
 	_fast = true
 	var at: Vector3 = (_handles[key][0] as Node3D).global_position
-	var normal: Vector3 = _cam.global_basis.z
-	var vertical := false
-	if kind == "pelvis":
-		vertical = shift
-		if vertical:
-			normal = Vector3(normal.x, 0, normal.z).normalized()
-		else:
-			normal = Vector3.UP
 	var p := _pose()
-	_drag = {"side": s, "kind": kind, "normal": normal, "point": at, "vertical": vertical,
+	_drag = {"side": s, "kind": kind, "normal": _cam.global_basis.z, "point": at,
 		"spec": (p[s] as Dictionary).duplicate(true)}
+	_drag_pin(s, p)
 	_drag["grab"] = _on_plane(px)
 	if kind.begins_with("elbow") or kind.begins_with("knee"):
 		var eff := ("hand" if kind.begins_with("elbow") else "foot") + kind.right(2)
@@ -541,34 +732,105 @@ func _drag_start(key: String, px: Vector2, shift: bool) -> void:
 		_drag["reaching"] = not _is_scene() and (p[s].get("reach", {}) as Dictionary).has(eff)
 
 
+## The pelvis height as the drag starts. A pose that doesn't fix it ("y") rests on the clay, and lost
+## its footing whenever an edit changed which part was lowest (a foot let go free dropped the hips to the
+## ground): every edit of a kimarite or grip pose now pins "y" where the pelvis stands (`_pin_y`).
+func _drag_pin(s: String, p: Dictionary) -> void:
+	_drag["y0"] = float(p[s].get("y", (figs[s].pelvis as Node3D).position.y))
+	_drag["pin"] = not _is_scene() and not p[s].has("y")
+	_feet_note = ""
+
+
+## A drag's overrides before its own: the pinned height.
+func _drag_base() -> Dictionary:
+	return {"y": _drag["y0"]} if _drag.get("pin", false) else {}
+
+
 func _drag_to(px: Vector2) -> void:
+	if _drag["kind"] == "ring":
+		_ring_to(px)
+		return
 	var s: String = _drag["side"]
 	var kind: String = _drag["kind"]
 	var pt: Vector3 = (_drag["point"] as Vector3) + _on_plane(px) - (_drag["grab"] as Vector3)
 	var sp: Dictionary = _drag["spec"]
 	var f = figs[s]
-	var t := {}
-	if kind.begins_with("hand") or kind.begins_with("foot"):
-		t = {"reach": {kind: ["at", pt]}}
+	var t := _drag_base()
+	if kind.begins_with("foot") and pt.y < CLAY_FOOT:
+		# below the clay's ankle height the foot stands flat on it (as it is let go there)
+		var loc: Vector3 = f.global_transform.affine_inverse() * pt
+		t["reach"] = {kind: ["clay", loc.x, -loc.z]}
+		pt.y = maxf(pt.y, 0.08)
+	elif kind.begins_with("hand") or kind.begins_with("foot"):
+		t["reach"] = {kind: ["at", pt]}
 	elif kind.begins_with("elbow") or kind.begins_with("knee"):
 		var eff: String = _drag["eff"]
 		var root: Vector3 = (f.parts[CHAIN[eff][0]] as Node3D).global_position
 		var loc: Vector3 = f.global_basis.inverse() * (pt - root)
-		t = {"pole_" + eff: Vector3(loc.x, loc.y, -loc.z).normalized()}
+		t["pole_" + eff] = Vector3(loc.x, loc.y, -loc.z).normalized()
 		if not _drag["reaching"]:
 			t["reach"] = {eff: ["at", _drag["end"]]}
 	elif kind == "pelvis":
+		# in the camera's plane, as every other ball: over the clay and up / down at once
 		var d: Vector3 = pt - (_drag["point"] as Vector3)
-		if _drag["vertical"]:
-			if sp.has("y"):
-				t = {"y": float(sp["y"]) + d.y}
-			else:
-				t = {"lift": float(sp.get("lift", 0.0)) + d.y}
-		else:
-			t = {"at": (sp.get("at", Vector2.ZERO) as Vector2) + Vector2(d.x, d.z)}
+		t["at"] = (sp.get("at", Vector2.ZERO) as Vector2) + Vector2(d.x, d.z)
+		t["y"] = float(_drag["y0"]) + d.y
+	elif kind == "head":
+		_temp = {s: t}
+		_repose()
+		t["j"] = _bend_trunk(f, pt)
 	_temp = {s: t}
 	_repose()
+	if kind == "pelvis" or kind == "head":
+		_feet_check(s, t)
 	_drag["last"] = pt
+
+
+## After the body moves (the pelvis, the head, their rings, a typed height): a free foot pushed into the clay is put on
+## it (a clay reach where it stands, flat), and a foot on the clay the legs can no longer reach is named in the status
+## line. Writes into drag overrides `t` (and poses again) when a foot was put down. Scenes' limbs stay free there: a
+## foot in the clay is only named.
+func _feet_check(s: String, t: Dictionary) -> void:
+	var f = figs[s]
+	var reach: Dictionary = _pose()[s].get("reach", {})
+	var put := false
+	var notes: Array = []
+	for foot in ["foot_l", "foot_r"]:
+		var at: Vector3 = (f.parts[foot] as Node3D).global_position
+		var tg = reach.get(foot)
+		if tg == null and at.y < 0.075:
+			if _is_scene():
+				notes.append("%s %.0f cm into the clay" % [foot, (0.08 - at.y) * 100.0])
+				continue
+			var loc: Vector3 = f.global_transform.affine_inverse() * at
+			if not t.has("reach"):
+				t["reach"] = {}
+			t["reach"][foot] = ["clay", snappedf(loc.x, 0.01), snappedf(-loc.z, 0.01)]
+			put = true
+		elif tg is Array and tg[0] == "clay" and at.y > 0.09:
+			notes.append("%s %.0f cm short of the clay" % [foot, (at.y - 0.08) * 100.0])
+	if put:
+		_temp = {s: t}
+		_repose()
+	_feet_note = ", ".join(notes)
+	if not notes.is_empty():
+		_status.text = "⚠ " + _feet_note
+
+
+## The head dragged to `tgt`: the abdomen and chest bent toward it, half each (a few rounds of cyclic
+## coordinate descent, each joint turning half way), the neck as posed. Their angles, poses.gd's.
+func _bend_trunk(f, tgt: Vector3) -> Dictionary:
+	var head: Node3D = f.geoms["head"][0]
+	for it in 8:
+		for part in ["chest", "abdomen"]:
+			var n: Node3D = f.parts[part]
+			var a: Vector3 = head.global_position - n.global_position
+			var b: Vector3 = tgt - n.global_position
+			if a.length() < 1e-3 or b.length() < 1e-3 or a.normalized().dot(b.normalized()) > 0.99999:
+				continue
+			var q := Quaternion.IDENTITY.slerp(Quaternion(a.normalized(), b.normalized()), 0.5)
+			n.global_basis = Basis(q) * n.global_basis
+	return {"abdomen": _angles_of(f.parts["abdomen"], "abdomen"), "chest": _angles_of(f.parts["chest"], "chest")}
 
 
 func _drag_end(shift: bool) -> void:
@@ -596,34 +858,72 @@ func _drag_end(shift: bool) -> void:
 	_titles()
 
 
+func _is_limb(kind: String) -> bool:
+	return kind.begins_with("hand") or kind.begins_with("foot") or kind.begins_with("elbow") or kind.begins_with("knee")
+
+
 func _kimarite_drag_end(s: String, kind: String, f, pt: Vector3, shift: bool) -> void:
-	var id: String = _e()["id"]
 	var se := _side_edit(s)
-	var code: Dictionary = KPoses.code_pose(id)[s]
+	var code: Dictionary = _code_side(s)
+	var t: Dictionary = _temp[s]
 	if kind.begins_with("hand") or kind.begins_with("foot"):
-		var t = null if (shift or not snap_on) else _classify(s, kind, pt)
-		if t != null:
-			_edit_reach(se, code, kind, t)
-			_say("%s %s → %s" % [s, kind, _target_text(t)])
+		var c = null if (shift or not snap_on) else _classify(s, kind, pt)
+		if c != null:
+			_edit_reach(se, code, kind, c)
+			_say("%s %s → %s" % [s, kind, _target_text(c)])
 		else:
 			_free_limb(se, code, kind, f)
 			_say("%s %s let go: free, its joint angles kept" % [s, kind])
 	elif kind.begins_with("elbow") or kind.begins_with("knee"):
 		var eff: String = _drag["eff"]
 		if _drag["reaching"]:
-			var pole: Vector3 = _temp[s]["pole_" + eff]
+			var pole: Vector3 = t["pole_" + eff]
 			se["pole_" + eff] = (pole * 100.0).round() / 100.0
 			_mark_posed(se, eff)
 			_say("%s %s points (forward, up, left) %s" % [s, kind, se["pole_" + eff]])
 		else:
 			_free_limb(se, code, eff, f)
 			_say("%s %s bent" % [s, kind])
-	elif kind == "pelvis":
-		for k in _temp[s]:
-			var v = _temp[s][k]
-			se[k] = (v * 1000.0).round() / 1000.0 if v is Vector2 else snappedf(v, 0.001)
-		_say("%s moved: %s" % [s, ", ".join(_temp[s].keys())])
+	else:
+		# the pelvis, the head, a ring: the drag's own overrides, as they stand
+		var said: Array = []
+		for k in t:
+			var v = t[k]
+			if k == "y":
+				continue
+			if k == "j":
+				if not se.has("j"):
+					se["j"] = {}
+				for part in v:
+					se["j"][part] = v[part]
+			elif k == "reach":         # feet the move put on the clay (_feet_check)
+				for eff in v:
+					_edit_reach(se, code, eff, v[eff])
+			else:
+				se[k] = (v * 1000.0).round() / 1000.0 if v is Vector2 else snappedf(v, 0.001 if k == "at" else 0.1)
+			said.append(k)
+		if t.has("at"):
+			_grip_rel(se, ["at"])
+		if t.has("y") and (kind == "pelvis" or _drag.get("pin", false)):
+			_pin_y(s, se, float(t["y"]))
+			if kind == "pelvis":
+				said.append("y")
+		_say("%s %s: %s%s" % [s, kind if kind != "ring" else _drag["part"] + " " + _drag["name"], ", ".join(said),
+			"   ⚠ " + _feet_note if _feet_note != "" else ""])
+	if _drag.get("pin", false) and _is_limb(kind):
+		_pin_y(s, se, float(_drag["y0"]))
 	PairPoses.save()
+
+
+## Write pelvis height `y` (metres) into edit `se`: fixed from now on ("lift" only meant something while the body
+## rested on the clay).
+func _pin_y(s: String, se: Dictionary, y: float) -> void:
+	se["y"] = snappedf(y, 0.001)
+	if (_code_side(s) as Dictionary).has("lift"):
+		se["lift"] = null
+	else:
+		se.erase("lift")
+	_grip_rel(se, ["y"])
 
 
 func _scene_drag_end(s: String, kind: String, f) -> void:
@@ -632,20 +932,8 @@ func _scene_drag_end(s: String, kind: String, f) -> void:
 	if not Poses.live.has(pname):
 		Poses.live[pname] = {}
 	var p: Dictionary = Poses.live[pname]
-	if kind == "pelvis":
-		if _drag["vertical"]:
-			var stand: float = scene_bodies[id]["p"][0][1]
-			var ps: Vector3 = p.get("pelvis_shift", Vector3.ZERO)
-			ps.y = snappedf(float(_temp[s]["y"]) - stand, 0.001)
-			p["pelvis_shift"] = ps
-			_save_poses()
-			_say("%s's pelvis height → poses.gd %s pelvis_shift" % [id, pname])
-		else:
-			var spot: Array = PairPoses.scene_spot(_e()["id"], id, StareDown.SPOTS[id])
-			PairPoses.set_scene_spot(_e()["id"], id, _temp[s]["at"], spot[1])
-			PairPoses.save()
-			_say("%s moved to %s" % [id, _temp[s]["at"]])
-	else:
+	var t: Dictionary = _temp[s]
+	if _is_limb(kind):
 		var eff: String = kind
 		if kind.begins_with("elbow") or kind.begins_with("knee"):
 			eff = _drag["eff"]
@@ -653,11 +941,223 @@ func _scene_drag_end(s: String, kind: String, f) -> void:
 			_set_part(p, part, _angles_of(f.parts[part], part))
 		_save_poses()
 		_say("%s %s → poses.gd %s" % [id, kind, pname])
+		return
+	var said: Array = []
+	if t.has("at") or t.has("yaw"):
+		var spot: Array = PairPoses.scene_spot(_e()["id"], id, StareDown.SPOTS[id])
+		PairPoses.set_scene_spot(_e()["id"], id, t.get("at", spot[0]), snappedf(float(t.get("yaw", spot[1])), 0.1))
+		PairPoses.save()
+		said.append("spot")
+	if t.has("y"):
+		var stand: float = scene_bodies[id]["p"][0][1]
+		var ps: Vector3 = p.get("pelvis_shift", Vector3.ZERO)
+		ps.y = snappedf(float(t["y"]) - stand, 0.001)
+		p["pelvis_shift"] = ps
+		said.append("pelvis height")
+	if t.has("j"):
+		for part in t["j"]:
+			_set_part(p, part, t["j"][part])
+		said.append(", ".join(t["j"].keys()))
+	if t.has("y") or t.has("j"):
+		_save_poses()
+	_say("%s: %s → poses.gd %s / the scene's spot" % [id, ", ".join(said), pname])
 
 
-## The live edit dictionary of side `s` (kimarite).
+# ---------------------------------------------------------------------- rotate mode
+
+## The Move / Rotate toggle (top right of the view, T): in rotate mode the balls that can turn (the pelvis,
+## the head, the feet) pick whose rings show, and dragging a ring turns that part about the ring's axis:
+##   pelvis  yaw (about up), lean (about its left), roll (about its forward); in a scene lean and roll
+##           are its poses.gd pelvis joint, yaw the scene's spot
+##   head    the trunk: twist, forward bend, side bend about the chest's axes, half each in abdomen and chest
+##   foot    on the clay its yaw alone ("toe_foot_*"); a free foot its three axes (its joint angles);
+##           a hooking foot none (its shin sets it)
+func _toggle_rotate() -> void:
+	rotate_mode = not rotate_mode
+	if rotate_mode and (_ring_key == "" or _ring_axes(_ring_key).is_empty()):
+		_ring_key = sel + ":pelvis"
+	_mode_btn.text = "⟳ Rotate" if rotate_mode else "✥ Move"
+	_mode_btn.button_pressed = rotate_mode
+	_place_handles()
+	_say("rotate: click a ball (pelvis, head, foot) for its rings, drag a ring to turn it" if rotate_mode
+		else "move: drag a ball")
+
+
+## [world axis, name] per ring of handle `key` (see _toggle_rotate).
+func _ring_axes(key: String, p := {}) -> Array:
+	if key == "" or not _handles.has(key) or figs.is_empty():
+		return []
+	if p.is_empty():
+		p = _pose()
+	var s := key.get_slice(":", 0)
+	var kind := key.get_slice(":", 1)
+	if _is_grip() and s == "L":
+		return []
+	var f = figs[s]
+	var root: Basis = (f as Node3D).global_basis
+	if kind == "pelvis":
+		var lean: float = float(p[s].get("lean", 0.0))
+		var lean_b := Basis(Vector3(0, 0, 1), -deg_to_rad(lean))
+		return [[Vector3.UP, "yaw"], [(root * Vector3(0, 0, 1)).normalized(), "lean"],
+			[(root * (lean_b * Vector3(1, 0, 0))).normalized(), "roll"]]
+	if kind == "head":
+		var cb: Basis = (f.parts["chest"] as Node3D).global_basis.orthonormalized()
+		return [[cb.y, "twist"], [cb.z, "bend"], [cb.x, "side"]]
+	if kind.begins_with("foot"):
+		var r: Dictionary = p[s].get("reach", {}) if not _is_scene() else {}
+		if r.has(kind):
+			return [[Vector3.UP, "toe"]] if r[kind][0] == "clay" else []
+		var fb: Basis = (f.parts[kind] as Node3D).global_basis.orthonormalized()
+		return [[fb.y, "twist"], [fb.z, "flex"], [fb.x, "roll"]]
+	return []
+
+
+## How ring `name` of `kind` is stored: ["spec", field, sign] or ["joints", [[part, share], ...]].
+func _ring_how(kind: String, name: String) -> Array:
+	if kind == "pelvis":
+		if name == "yaw":
+			return ["spec", "yaw", 1.0]
+		if _is_scene():
+			return ["joints", [["pelvis", 1.0]]]
+		return ["spec", "lean", -1.0] if name == "lean" else ["spec", "roll", 1.0]
+	if kind == "head":
+		return ["joints", [["abdomen", 0.5], ["chest", 0.5]]]
+	if name == "toe":
+		return ["spec", "toe_" + kind, 1.0]
+	return ["joints", [[kind, 1.0]]]
+
+
+## The ring's frame: y its axis, x the zero of its angle.
+static func _ring_basis(axis: Vector3) -> Basis:
+	var y := axis.normalized()
+	var x := y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3(1, 0, 0)).normalized()
+	return Basis(x, y, x.cross(y))
+
+
+func _ring_radius(key: String) -> float:
+	var kind := key.get_slice(":", 1)
+	return RING_R["pelvis"] if kind == "pelvis" else (RING_R["head"] if kind == "head" else RING_R["foot"])
+
+
+## Rings and balls for the mode: in rotate mode only the balls that can turn show, the rings round the picked one.
+func _update_rings() -> void:
+	var hints := not OS.get_cmdline_user_args().has("--no-hints")
+	var p := _pose() if rotate_mode else {}
+	for key in _handles:
+		var s: String = key.get_slice(":", 0)
+		var v := hints and not (_is_grip() and s == "L")
+		if rotate_mode:
+			v = v and key != _ring_key and not _ring_axes(key, p).is_empty()
+		(_handles[key][0] as Node3D).visible = v
+	var axes := _ring_axes(_ring_key, p) if rotate_mode and hints else []
+	var c: Vector3 = _handle_at(figs[_ring_key.get_slice(":", 0)], _ring_key.get_slice(":", 1)) if not axes.is_empty() else Vector3.ZERO
+	for i in _rings.size():
+		var mi: MeshInstance3D = _rings[i][0]
+		mi.visible = i < axes.size()
+		if mi.visible:
+			mi.global_transform = Transform3D(_ring_basis(axes[i][0]).scaled(Vector3.ONE * _ring_radius(_ring_key)), c)
+
+
+## Screen distance from `px` to ring i (its circle sampled), INF if hidden.
+func _ring_px(i: int, px: Vector2) -> float:
+	var mi: MeshInstance3D = _rings[i][0]
+	if not mi.visible:
+		return INF
+	var b := mi.global_basis
+	var best := INF
+	for k in 48:
+		var a := TAU * k / 48.0
+		var p := mi.global_position + b.x * cos(a) + b.z * sin(a)
+		if not _cam.is_position_behind(p):
+			best = minf(best, _cam.unproject_position(p).distance_to(px))
+	return best
+
+
+func _ring_start(i: int, px: Vector2) -> void:
+	var s := _ring_key.get_slice(":", 0)
+	var kind := _ring_key.get_slice(":", 1)
+	var ax: Array = _ring_axes(_ring_key)[i]
+	_select(s)
+	_fast = true
+	var p := _pose()
+	var axis: Vector3 = ax[0]
+	var c := _handle_at(figs[s], kind)
+	_drag = {"side": s, "kind": "ring", "part": kind, "name": ax[1], "axis": axis, "center": c,
+		"u": _ring_basis(axis).x, "px0": px, "acc": 0.0, "how": _ring_how(kind, ax[1]),
+		"spec": (p[s] as Dictionary).duplicate(true),
+		# seen edge on, the pointer's angle round the ring is unstable: its sideways motion turns it instead
+		"edge": absf(_cam.project_ray_normal(px).dot(axis)) < 0.25}
+	_drag_pin(s, p)
+	_drag["prev"] = _ring_angle(px)
+
+
+## The pointer's angle round the drag's ring (in its plane), or its sideways travel when the ring is edge on.
+func _ring_angle(px: Vector2) -> float:
+	if _drag["edge"]:
+		return (px.x - (_drag["px0"] as Vector2).x) * 0.01
+	var ax: Vector3 = _drag["axis"]
+	var hit = Plane(ax, _drag["center"]).intersects_ray(_cam.project_ray_origin(px), _cam.project_ray_normal(px))
+	if hit == null:
+		return _drag["prev"]
+	var q: Vector3 = hit - (_drag["center"] as Vector3)
+	var u: Vector3 = _drag["u"]
+	return atan2(q.dot(ax.cross(u)), q.dot(u))
+
+
+func _ring_to(px: Vector2) -> void:
+	var a := _ring_angle(px)
+	if _drag["edge"]:
+		_drag["acc"] = a
+	else:
+		_drag["acc"] = float(_drag["acc"]) + wrapf(a - float(_drag["prev"]), -PI, PI)
+	_drag["prev"] = a
+	var turn: float = _drag["acc"]
+	var s: String = _drag["side"]
+	var how: Array = _drag["how"]
+	var t := _drag_base()
+	if how[0] == "spec":
+		t[how[1]] = float((_drag["spec"] as Dictionary).get(how[1], 0.0)) + rad_to_deg(turn) * float(how[2])
+	else:
+		_temp = {s: t.duplicate()}
+		_repose()
+		var f = figs[s]
+		var j := {}
+		for ps in how[1]:
+			var n: Node3D = f.parts[ps[0]]
+			n.global_basis = Basis(_drag["axis"], turn * float(ps[1])) * n.global_basis
+		for ps in how[1]:
+			j[ps[0]] = _angles_of(f.parts[ps[0]], ps[0])
+		t["j"] = j
+	_temp = {s: t}
+	_repose()
+	_drag["last"] = _drag["center"]
+	_status.text = "%s %s %+.0f°" % [_drag["part"], _drag["name"], rad_to_deg(turn)]
+	if _drag["part"] == "pelvis" or _drag["part"] == "head":
+		_feet_check(s, t)
+
+
+func _code_side(s: String) -> Dictionary:
+	if _is_grip():
+		return GripPoses.rel_pose(_e()["id"], _grip_key(), true)["W"]
+	return KPoses.code_pose(_e()["id"])[s]
+
+
+## The live edit dictionary of the entry (kimarite: its edit; grip: the pairing's layer).
+func _entry_edit() -> Dictionary:
+	if _is_grip():
+		return GripPoses.layer(_e()["id"], _grip_key())
+	return PairPoses.kimarite_edit(_e()["id"])
+
+
+## A grip edit's "at" / "y", written in metres, stored relative to the bodies (grip_poses.gd).
+func _grip_rel(se: Dictionary, keys: Array) -> void:
+	if _is_grip():
+		GripPoses.to_rel(se, grip_pair[0], grip_pair[1], keys)
+
+
+## The live edit dictionary of side `s` (kimarite, grip).
 func _side_edit(s: String) -> Dictionary:
-	var e := PairPoses.kimarite_edit(_e()["id"])
+	var e := _entry_edit()
 	if not e.has(s):
 		e[s] = {}
 	return e[s]
@@ -791,6 +1291,8 @@ func _undo_last() -> void:
 	var u: Dictionary = _undo.pop_back()
 	PairPoses.data = u["pair"]
 	PairPoses.save()
+	if _is_grip() and _g_picks.has("posture"):
+		(_g_picks["posture"] as OptionButton).select(maxi(0, GripPoses.postures.find(GripPoses.posture_of(_e()["id"]))))
 	if _is_scene() or u["poses"] != Poses.live:
 		Poses.live = u["poses"]
 		_save_poses()
@@ -805,6 +1307,10 @@ func _revert() -> void:
 	if _is_scene():
 		(PairPoses.all()["scenes"] as Dictionary).erase(_e()["id"])
 		_say("the two back at stare_down.gd's SPOTS (their joints are poses.gd's: revert them in the pose view)")
+	elif _is_grip():
+		GripPoses.layers(_e()["id"]).erase(_grip_key())
+		_say("%s: %s's edits dropped (%s)" % [_e()["id"], _grip_key(),
+			"back to grip_poses.gd's CODE" if _grip_key() == GripPoses.BASE else "back to the median : median base"])
 	else:
 		(PairPoses.all()["kimarite"] as Dictionary).erase(_e()["id"])
 		_say("%s back to kimarite_poses.gd's pose" % _e()["id"])
@@ -823,6 +1329,8 @@ func _copy() -> void:
 # ---------------------------------------------------------------------- the panel
 
 func _select(s: String) -> void:
+	if _is_grip():
+		s = "W"           # (B is the stone: posed by the sim)
 	sel = s
 	for k in _side_btns:
 		(_side_btns[k] as Button).button_pressed = k == s
@@ -839,15 +1347,12 @@ func _load_panel() -> void:
 	var at: Vector2 = sp.get("at", Vector2.ZERO)
 	_spec_spins["at_x"].value = at.x
 	_spec_spins["at_z"].value = at.y
-	for k in ["yaw", "lean", "roll", "turn", "lift"]:
+	for k in ["yaw", "lean", "roll", "turn"]:
 		_spec_spins[k].value = float(sp.get(k, 0.0))
-	_fixed_y.button_pressed = sp.has("y")
 	_spec_spins["y"].value = float(sp.get("y", (figs[sel].pelvis as Node3D).position.y))
-	_spec_spins["y"].editable = sp.has("y")
 	var scene := _is_scene()
-	for k in ["lean", "roll", "turn", "lift"]:
+	for k in ["lean", "roll", "turn"]:
 		_spec_spins[k].editable = not scene
-	_fixed_y.disabled = scene
 	_pose_box.visible = not scene
 	if not scene:
 		var sh: Vector2 = p.get("shift", Vector2.ZERO)
@@ -909,38 +1414,34 @@ func _on_spec_spin(field: String) -> void:
 		PairPoses.set_scene_spot(_e()["id"], id, at, yaw)
 	else:
 		var se := _side_edit(sel)
+		if field != "y" and not _pose()[sel].has("y"):
+			_pin_y(sel, se, (figs[sel].pelvis as Node3D).position.y)
 		match field:
 			"at_x", "at_z":
 				se["at"] = Vector2(_spec_spins["at_x"].value, _spec_spins["at_z"].value)
+				_grip_rel(se, ["at"])
+			"y":
+				_pin_y(sel, se, v)
 			_:
 				se[field] = v
 	_save_in = 0.4
 	_fast = true
 	_repose()
-
-
-func _on_fixed_y(on: bool) -> void:
-	if _loading or _is_scene():
-		return
-	_push_undo()
-	var se := _side_edit(sel)
-	var code: Dictionary = KPoses.code_pose(_e()["id"])[sel]
-	if on:
-		se["y"] = snappedf((figs[sel].pelvis as Node3D).position.y, 0.001)
-	elif code.has("y"):
-		se["y"] = null
-	else:
-		se.erase("y")
-	PairPoses.save()
-	_repose()
-	_load_panel()
+	if not _is_scene():
+		var t := {}
+		_feet_check(sel, t)
+		if t.has("reach"):
+			for eff in t["reach"]:
+				_edit_reach(_side_edit(sel), _code_side(sel), eff, t["reach"][eff])
+			_temp = {}
+			_repose()
 
 
 func _on_pose_spin(field: String) -> void:
 	if _loading or _is_scene():
 		return
 	_coalesce_undo()
-	var e := PairPoses.kimarite_edit(_e()["id"])
+	var e := _entry_edit()
 	if field == "view":
 		e["view"] = _pose_spins["view"].value
 	else:
@@ -963,6 +1464,8 @@ func _on_j_spin(part: String) -> void:
 		Poses.live[pname] = p
 	else:
 		var se := _side_edit(sel)
+		if not _pose()[sel].has("y"):
+			_pin_y(sel, se, (figs[sel].pelvis as Node3D).position.y)
 		if not se.has("j"):
 			se["j"] = {}
 		se["j"][part] = v
@@ -988,7 +1491,12 @@ func _titles() -> void:
 		return
 	var e := _e()
 	var t: String = e["label"]
-	if not _is_scene():
+	if _is_grip():
+		t = "Grip: %s  ·  A %s  vs  B %s (stone, %s)" % [GripPoses.LABELS[e["id"]], grip_pair[0], grip_pair[1], GripPoses.posture_of(e["id"])]
+		var l: Dictionary = GripPoses.layers(e["id"])
+		t += "   •  edited here" if l.has(_grip_key()) and not (l[_grip_key()].get("W", {}) as Dictionary).is_empty() else ""
+		t += "" if _grip_key() == GripPoses.BASE else "   (edits: this pairing)"
+	elif not _is_scene():
 		for k in catalogue:
 			if k["id"] == e["id"]:
 				t = "%s  %s  ·  %s" % [str(k["id"]).capitalize(), k.get("kanji", ""), k.get("english", "")]
@@ -1012,6 +1520,8 @@ func _fill_list() -> void:
 			continue
 		var mark := ""
 		if e["kind"] == "kimarite" and not (edits.get(e["id"], {}) as Dictionary).is_empty():
+			mark = "  •"
+		elif e["kind"] == "grip" and GripPoses.edited(e["id"]):
 			mark = "  •"
 		if _ref_files(e).size() > 0:
 			mark += "  ▣"
@@ -1042,7 +1552,7 @@ func _step(d: int) -> void:
 
 func _refs_dir(e: Dictionary) -> String:
 	var root := ProjectSettings.globalize_path("res://").path_join("../references").simplify_path()
-	return root.path_join("kimarite" if e["kind"] == "kimarite" else "scenes").path_join(e["id"])
+	return root.path_join({"kimarite": "kimarite", "grip": "grips"}.get(e["kind"], "scenes")).path_join(e["id"])
 
 
 func _ref_files(e: Dictionary) -> Array:
@@ -1195,12 +1705,41 @@ func _build_ui() -> void:
 		_show())
 	pr.add_child(_pick_w)
 	pr.add_child(_pick_l)
+	var gr := VBoxContainer.new()
+	_grip_row = gr
+	gr.visible = false
+	lv.add_child(gr)
+	if GripPoses.ready():
+		gr.add_child(Style.label("A body  /  B body (stone)  /  B posture\n(the grip's, every pairing's)", 13, Style.INK_SOFT, 700))
+		for k in ["a", "b", "posture"]:
+			var ob := OptionButton.new()
+			var opts: Array = GripPoses.postures if k == "posture" else GripPoses.body_ids()
+			for o in opts:
+				ob.add_item(str(o))
+			var cur: String = "" if k == "posture" else grip_pair[0 if k == "a" else 1]
+			ob.select(maxi(0, opts.find(cur)))
+			ob.item_selected.connect(func(i: int) -> void:
+				if k == "posture":
+					# the grip's one posture, for every pairing (grip_poses.gd posture_of)
+					if opts[i] == GripPoses.posture_of(_e()["id"]):
+						return
+					_push_undo()
+					GripPoses.set_posture(_e()["id"], opts[i])
+					PairPoses.save()
+					_say("%s: B now %s for every pairing" % [_e()["id"], opts[i]])
+				else:
+					grip_pair[0 if k == "a" else 1] = opts[i]
+				_show())
+			gr.add_child(ob)
+			_g_picks[k] = ob
+		gr.add_child(Style.label("median / median edits the base every pairing\nstarts from; any other pairing edits its own layer", 11, Style.INK_SOFT, 600))
+		_button(gr, "Export grips for the lab", func() -> void: _grip_export())
 	var snap := CheckBox.new()
 	snap.text = "Snap hands / feet onto bodies"
 	snap.button_pressed = snap_on
 	snap.toggled.connect(func(on: bool) -> void: snap_on = on)
 	lv.add_child(snap)
-	var help := Style.label("↑ ↓ entry  ·  Tab winner / loser\nQ E turn 5°  ·  Ctrl+Z undo\nR photos  ·  O overlay  ·  [ ] photo\ndrag turn  ·  middle pan  ·  wheel\nCtrl+wheel lens  ·  Home view", 12, Style.INK_SOFT, 600)
+	var help := Style.label("↑ ↓ entry  ·  Tab winner / loser\nQ E turn 5°  ·  T move / rotate  ·  Ctrl+Z undo\nR photos  ·  O overlay  ·  [ ] photo\ndrag turn  ·  middle pan  ·  wheel\nCtrl+wheel lens  ·  Home view", 12, Style.INK_SOFT, 600)
 	lv.add_child(help)
 
 	# middle: the view
@@ -1244,6 +1783,20 @@ func _build_ui() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.visible = false
 	frame.add_child(_overlay)
+	_mode_btn = Button.new()
+	_mode_btn.text = "✥ Move"
+	_mode_btn.toggle_mode = true
+	_mode_btn.tooltip_text = "T: move the balls, or turn a part with three rings"
+	_mode_btn.focus_mode = Control.FOCUS_NONE
+	_mode_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_mode_btn.offset_left = -130
+	_mode_btn.offset_right = -10
+	_mode_btn.offset_top = 10
+	_mode_btn.offset_bottom = 44
+	_mode_btn.pressed.connect(func() -> void:
+		_mode_btn.button_pressed = not _mode_btn.button_pressed     # (_toggle_rotate sets it)
+		_toggle_rotate())
+	frame.add_child(_mode_btn)
 	_status = Style.label("", 13, Style.INK_SOFT, 600)
 	var foot := MarginContainer.new()
 	for side in ["left", "bottom"]:
@@ -1277,17 +1830,13 @@ func _build_ui() -> void:
 	rv.add_child(sg)
 	for f in [["at_x", "at x", -3.0, 3.0, 0.005], ["at_z", "at z", -3.0, 3.0, 0.005], ["yaw", "yaw°", -360.0, 360.0, 1.0],
 			["lean", "lean°", -120.0, 120.0, 1.0], ["roll", "roll°", -120.0, 120.0, 1.0], ["turn", "turn°", -120.0, 120.0, 1.0],
-			["lift", "lift", -1.0, 2.0, 0.005], ["y", "y (fixed)", -0.5, 2.5, 0.005]]:
+			["y", "pelvis y", -0.5, 2.5, 0.005]]:
 		sg.add_child(Style.label(f[1], 13, Style.INK, 600))
 		var sb := _spin(f[2], f[3], f[4])
 		var field: String = f[0]
 		sb.value_changed.connect(func(_v: float) -> void: _on_spec_spin(field))
 		sg.add_child(sb)
 		_spec_spins[field] = sb
-	_fixed_y = CheckBox.new()
-	_fixed_y.text = "Fixed pelvis height (else rests on the clay, + lift)"
-	_fixed_y.toggled.connect(_on_fixed_y)
-	rv.add_child(_fixed_y)
 	var pb := VBoxContainer.new()
 	_pose_box = pb
 	rv.add_child(pb)
@@ -1459,6 +2008,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_coalesce_undo()
 			var yaw: float = _spec_spins["yaw"].value + (5.0 if event.keycode == KEY_Q else -5.0)
 			_spec_spins["yaw"].value = yaw       # through _on_spec_spin
+		KEY_T:
+			_toggle_rotate()
 		KEY_R:
 			_toggle_refs()
 		KEY_O:

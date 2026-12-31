@@ -149,6 +149,9 @@ func place(s: Dictionary) -> void:
 	pelvis.basis = Basis(Vector3(0, 0, 1), -deg_to_rad(s.get("lean", 0.0))) \
 		* Basis(Vector3(1, 0, 0), deg_to_rad(s.get("roll", 0.0))) \
 		* Basis(Vector3(0, 1, 0), deg_to_rad(s.get("turn", 0.0)))
+	if s.has("frame"):
+		_place_frame(s["frame"])
+		return
 	var joints: Dictionary = s.get("j", {})
 	for part in parts:
 		if part.begins_with("clavicle"):
@@ -165,6 +168,25 @@ func place(s: Dictionary) -> void:
 			skip.append_array(_chain_parts(eff))
 		pelvis.position.y -= lowest(skip)
 		pelvis.position.y += s.get("lift", 0.0)
+
+
+## A spec's "frame": {part: [x, y, z, qx, qy, qz, qw]} in this node's frame (+x forward, +y up, -z left), every
+## part placed exactly there (a sim body's pose: scripts/grip_poses.py's stone B). Parents first, so each
+## part's own setting sticks; the clavicles are left unturned (the upper arms' own frames place the arms).
+const FRAME_ORDER := ["pelvis", "abdomen", "chest", "head", "upper_arm_l", "forearm_l", "upper_arm_r", "forearm_r",
+	"thigh_l", "shin_l", "foot_l", "thigh_r", "shin_r", "foot_r"]
+
+
+func _place_frame(fr: Dictionary) -> void:
+	for part in parts:
+		if str(part).begins_with("clavicle"):
+			parts[part].basis = Basis()
+	for part in FRAME_ORDER:
+		if not (fr.has(part) and parts.has(part)):
+			continue
+		var v: Array = fr[part]
+		var local := Transform3D(Basis(Quaternion(v[3], v[4], v[5], v[6]).normalized()), Vector3(v[0], v[1], v[2]))
+		(parts[part] as Node3D).global_transform = global_transform * local
 
 
 ## Pass 2: bend each reaching limb onto its target. `other`: the opponent.

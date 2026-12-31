@@ -18,6 +18,9 @@ A wrapping grip's path ends coming in across B's back toward the middle (`_back`
 Every grip is two slots (a hand each); `slots(env, grip)` gives each slot's path, waypoints then the spot, in world
 coordinates now (they follow B). `hand_ok(env, grip, h, on)` says whether hand h is on its grip's region now. Every grip closes its hands at its path's last point (for the wrapping ones the innermost, in across B's back: the
 user, 2026-12-30, "the hooks should grip once they are at the periapsis"), on touching its region."""
+import json
+import os
+
 import numpy as np
 
 UP = np.array([0.0, 0.0, 1.0])
@@ -34,6 +37,19 @@ GRIPS = {
     "hook_pelvis": dict(parts=("mawashi",), behind=("mawashi", 0.6), grip="close"),
 }
 NAMES = tuple(GRIPS)
+
+EDITS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "pair_pose_edits.json")
+
+
+def posture_of(grip: str) -> str:
+    """The stone B's one posture for `grip` (the user, 2026-12-30: one posture per grip, the one that invites it, the same
+    for every pairing; no episode cues a grip in another): data/pair_pose_edits.json's "grip_postures", set in the pose
+    library's Pairs tab (godot_viewer/grip_poses.gd posture_of, its twin)."""
+    try:
+        with open(EDITS, encoding="utf-8") as f:
+            return json.load(f).get("grip_postures", {}).get(grip, "own")
+    except (OSError, ValueError):
+        return "own"
 
 
 def fwd(env) -> np.ndarray:
@@ -87,7 +103,8 @@ def slots(env, grip: str, arm: str | None = None) -> list:
             out.append([_round(c, s * s_, h, r + hr + 0.05, f, 0.0),
                         _round(c, s * s_, h, r + hr, f, 20.0),
                         _round(c, s * s_, h, r + hr - PRESS, f, 40.0) + low,
-                        _back(c, s * s_, (0.05 if grip == "hook_pelvis" else 0.3) * h, r + hr - PRESS, f) + low])
+                        _back(c, s * s_, (hr + 0.015 if grip == "hook_pelvis" else 0.3 * h), r + hr - PRESS, f) + low])
+            # (hook_pelvis: the rearmost, the hands a hand's width apart: at 0.05 h both aimed at one spot and blocked each other)
     elif grip == "wrists_each":
         for side in "lr":
             c, hb, r = _forearm(env, side)
@@ -118,23 +135,69 @@ def slots(env, grip: str, arm: str | None = None) -> list:
         g = int(m.geom("b_head").id)
         hc, rh = d.geom_xpos[g].copy(), float(m.geom_size[g][0])
         for s in (1.0, -1.0):
-            out.append([c + s * 0.7 * h * s_ + (r + hr + 0.12) * f + 0.5 * r * UP,      # (up in front of the shoulder first)
+            out.append([c + s * (h + r + hr + 0.05) * s_ + (r + hr + 0.05) * f + r * UP,   # (up in front of B's shoulder,
+                        # out past A's own chest: nearer the middle the hands were aimed into A and jammed between them)
                         _round(hc, s * s_, 0.0, rh + hr + 0.05, f, 0.0) + 0.03 * UP,
                         _round(hc, s * s_, 0.0, rh + hr, f, 25.0),
                         _round(hc, s * s_, 0.0, rh + hr - PRESS, f, 50.0) - 0.3 * rh * UP,
-                        _back(hc, s * s_, 0.25 * rh, rh + hr - PRESS, f) - 0.5 * rh * UP])
+                        _back(hc, s * s_, 0.25 * rh, rh + hr - PRESS - 0.02, f) - 0.3 * rh * UP])   # (no neck: on the
+                        # head's low back; half a radius under its centre the hands hung behind it touching nothing)
     elif grip == "hook_chest":
         c, ax, r, h = _cap(env, "chest")
         s_ = _lat(ax)
-        for s in (1.0, -1.0):          # (round the chest's side to the shoulder blade, under or over B's arm; over the
-            out.append([c + s * 0.8 * h * s_ + (r + hr + 0.12) * f,               # shoulder's top was out of reach;
-                        _round(c, s * s_, h, r + hr + 0.05, f, 0.0),          # up in front of the chest first)
-                        _round(c, s * s_, h, r + hr, f, 20.0),
-                        _round(c, s * s_, 0.8 * h, r + hr - PRESS, f, 45.0),
-                        _back(c, s * s_, 0.35 * h, r + hr - PRESS, f)])
+        for s in (1.0, -1.0):          # (round B's arm on that side, over it where it lies on the body, under it where
+            out.append(_round_arm(env, c, r, h, s * s_, f, hr))     # it is held off; then in to the shoulder blade)
     else:
         raise ValueError(grip)
     return [[np.asarray(p, float) for p in path] for path in out]
+
+
+
+def _upper_arm(env, sd, c):
+    """B's upper arm on side `sd` (a unit lateral of B): its two ends as (lateral, forward, height) from c, radius."""
+    d, m = env.data, env.model
+    f = fwd(env)
+    for side in "lr":
+        g = int(m.geom("b_upper_arm_" + side).id)
+        p, a = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)[:, 2]
+        if (p - c) @ sd <= 0.0:
+            continue
+        hh, ra = float(m.geom_size[g][1]), float(m.geom_size[g][0])
+        ends = [np.array([(e - c) @ sd, (e - c) @ f, e[2] - c[2]]) for e in (p - hh * a, p + hh * a)]
+        return ends, ra
+    return None, 0.0
+
+
+def _round_arm(env, c, r, h, sd, f, hr):
+    """hook_chest's path on side `sd`: in front of the chest, round B's upper arm (under it where there is room
+    between it and the body, else over it, outside), behind it, then in across the shoulder blade, pressing."""
+    f = fwd(env)
+    z = -0.3 * r                       # (the shoulder blades' height, a little under the chest's centre; from c)
+    ext = h + r                        # (the chest's half width)
+    ends, ra = _upper_arm(env, sd, c)
+    at = lambda lat, fw, zz: c + lat * sd + fw * f + zz * UP
+    lo = ext + hr + 0.01               # (under: close by the chest's side)
+    zz = z
+    over = False
+    if ends is not None:
+        (l0, f0, z0), (l1, f1, z1) = ends
+        if min(l0, l1) <= lo <= max(l0, l1) and abs(l1 - l0) > 1e-6:      # the arm crosses the path's plane:
+            za = z0 + (lo - l0) / (l1 - l0) * (z1 - z0)                    # pass under it if that stays on the chest
+            zz = min(z, za - ra - hr - 0.01)
+            over = zz < -r - 0.06      # (as low as the belly's top; behind B, clear of the arm, it rises again)
+        elif max(l0, l1) < lo:         # (lying on the chest's side, inside the path: round it outside)
+            over = min(z0, z1) < z < max(z0, z1) or min(z0, z1) < -r
+    if over:
+        k = (z - ends[0][2]) / (ends[1][2] - ends[0][2]) if abs(ends[1][2] - ends[0][2]) > 1e-6 else 0.5
+        k = float(np.clip(k, 0.0, 1.0))
+        la, fa = ends[0][:2] + k * (ends[1][:2] - ends[0][:2])          # the arm at the blades' height
+        la = max(la, ends[0][0], ends[1][0]) if min(ends[0][2], ends[1][2]) > z else la
+        out_ = la + ra + hr + 0.03
+        return [at(out_, r + hr + 0.12, z), at(out_, fa, z), at(out_ - 0.02, fa - ra - hr - 0.04, z),
+                at(max(la - 0.05, h), -(r + hr + 0.01), z), at(0.35 * h, -(r + hr - PRESS), z)]
+    q = np.sqrt(0.5)
+    return [at(lo, r + hr + 0.12, zz), at(lo, 0.0, zz), at(h + (r + hr) * q, -(r + hr) * q, zz),
+            at(h, -(r + hr), z), at(0.35 * h, -(r + hr - PRESS), z)]
 
 
 def _round(c, side, h, rr, f, deg):

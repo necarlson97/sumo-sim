@@ -3,7 +3,9 @@ extends RefCounted
 ## kept as data over the code that builds the poses: data/pair_pose_edits.json.
 ##
 ##   {"kimarite": {ID: {"W": spec edit, "L": spec edit, "shift": [x, z], "view": deg, "first": "L"}},
-##    "scenes":   {SCENE: {BODY ID: {"at": [x, z], "yaw": deg}}}}
+##    "scenes":   {SCENE: {BODY ID: {"at": [x, z], "yaw": deg}}},
+##    "grips":    {GRIP: {"A:B": {"W": spec edit, "view": deg}}},    (grip_poses.gd: the grip rung's poses)
+##    "grip_postures": {GRIP: posture}}                          (the stone B's one posture per grip)
 ##
 ## A kimarite's edit is laid over kimarite_poses.gd's pose (KPoses.pose calls kimarite()), key by
 ## key, dictionaries ("j", "reach") merged; a null deletes the key under it (a hand let go off the
@@ -37,7 +39,7 @@ static func all() -> Dictionary:
 
 
 static func reload() -> void:
-	data = {"kimarite": {}, "scenes": {}}
+	data = {"kimarite": {}, "scenes": {}, "grips": {}, "grip_postures": {}}
 	if not FileAccess.file_exists(path()):
 		return
 	var raw = JSON.parse_string(FileAccess.get_file_as_string(path()))
@@ -46,6 +48,12 @@ static func reload() -> void:
 		return
 	for id in raw.get("kimarite", {}):
 		data["kimarite"][id] = _decode(raw["kimarite"][id], "")
+	for grip in raw.get("grips", {}):           # grip_poses.gd's layers
+		data["grips"][grip] = {}
+		for k in raw["grips"][grip]:
+			data["grips"][grip][k] = _decode(raw["grips"][grip][k], "")
+	for grip in raw.get("grip_postures", {}):
+		data["grip_postures"][grip] = str(raw["grip_postures"][grip])
 	for scene in raw.get("scenes", {}):
 		data["scenes"][scene] = {}
 		for body in raw["scenes"][scene]:
@@ -53,13 +61,23 @@ static func reload() -> void:
 
 
 static func save() -> void:
-	var out := {"kimarite": {}, "scenes": {}}
+	var out := {"kimarite": {}, "scenes": {}, "grips": {}, "grip_postures": {}}
 	var d := all()
 	var ids: Array = d["kimarite"].keys()
 	ids.sort()
 	for id in ids:
 		if not (d["kimarite"][id] as Dictionary).is_empty():
 			out["kimarite"][id] = _encode(d["kimarite"][id])
+	for grip in d.get("grips", {}):
+		var g := {}
+		for k in d["grips"][grip]:
+			var l: Dictionary = d["grips"][grip][k]
+			if not ((l.get("W", {}) as Dictionary).is_empty() and l.size() <= 1):
+				g[k] = _encode(l)
+		if not g.is_empty():
+			out["grips"][grip] = g
+	for grip in d.get("grip_postures", {}):
+		out["grip_postures"][grip] = d["grip_postures"][grip]
 	for scene in d["scenes"]:
 		if not (d["scenes"][scene] as Dictionary).is_empty():
 			out["scenes"][scene] = _encode(d["scenes"][scene])
