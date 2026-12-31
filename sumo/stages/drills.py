@@ -1825,9 +1825,9 @@ class Drills(ShikiriStart, OpponentStage):
             self.tracker.free_tau = float(self.pull_free_tau)
             self.tracker.pull_down = float(self.pull_down_w)
             self.tracker.snap_on = self.pull_snap_w > 0.0
+            self.tracker.snap_min = float(self.pull_snap_min)
             self.tracker.twist_on = self.pull_twist_w > 0.0
             self.tracker.facing = True
-            self.tracker.snap_min = float(self.pull_snap_min)
         self._snap_paid, self._twist_paid = 0, 0.0
         self._statue_ep = False
         if self.slot == "strike" and float(self.strike_statue_share) > 0.0:     # (no draw at 0: the gate's rng unchanged)
@@ -2056,6 +2056,12 @@ class Drills(ShikiriStart, OpponentStage):
             for h, g in enumerate(fr["grips"][0][:2]):
                 on[h] |= g[0] >= 0
         return on
+
+    _off_dial = False                # this episode isn't played at its type's dials (DrillsAll's lift regrip)
+
+    def _grip_reach(self, env) -> float | None:
+        """A slot's own grip shaping this step (DrillsAll: lift's regrip), None: none."""
+        return None
 
     def hand_hold_prior(self, env, a):
         """Within `hand_help_dist`: the hand target actions (A_TARGETS rows hand_l,
@@ -2364,6 +2370,8 @@ class Drills(ShikiriStart, OpponentStage):
         me_lost = env.fell(0, self.allowed_floor(env)) or env.events["out_of_ring"][0] or env.fouled(0)
         b_lost = env.fell(1) or env.events["out_of_ring"][1]
         info = {"slot": self.ep_type, "advancing": float(self._advancing)}
+        if self._off_dial:
+            info["off_dial"] = True      # (not at its type's dials: the difficulty adapter leaves it out, difficulty.no_result)
         if self.slot == "pull":
             info["pull_leaner"] = bool(getattr(self, "pull_leaner", False))
             if self._posture is not None:
@@ -2523,6 +2531,10 @@ class Drills(ShikiriStart, OpponentStage):
         rhythm = self._rhythm(env) if self.slot == "strike" else 0.0
         r = stand * (0.1 + 0.1 * face) + 0.4 * prog + reach + hands + style + low + back + rhythm + move + snap + twist
         self.terms = {"style": style, "progress": 0.4 * prog, "hand_reach": reach, "hands_on": hands}
+        grip_r = self._grip_reach(env)
+        if grip_r is not None:
+            r += grip_r
+            self.terms["grip_spot"] = grip_r
         if self.slot == "strike":
             self.terms["rhythm"] = rhythm
         if self.slot == "pull":
@@ -2557,7 +2569,8 @@ class DrillsAll(Drills):
     name = "drills_advanced"
     slots = ("push", "pull", "belt", "strike", "dodge", "lift")
     DIALS = {**Drills.DIALS, "lift_apart": "lift_apart", "lift_b": "lift_active",
-             "lift_legs": "lift_legs", "lift_weight": "lift_b_weight", "lift_size": "lift_size"}   # (lift's curriculum, `lift_apart`; the statue's legs, `lift_legs`)
+             "lift_legs": "lift_legs", "lift_weight": "lift_b_weight", "lift_size": "lift_size",
+             "lift_regrip": "lift_regrip_share"}   # (lift's curriculum, `lift_apart`; the statue's legs, `lift_legs`)
     # the new slots' arm help is imitated from the start (docs/hand_holds.md); dodge has none,
     # nor belt since 2026-11-23: its help is the sticky belt (`snap_types`). Its arm help won
     # 5/10 helped (20M snapshot) but the policy's walk-in knocked B over before the hands got
@@ -3022,6 +3035,90 @@ class DrillsAll(Drills):
     # lift pays hands-on (`hand_on` a hand, a step) only for a hand holding their mawashi (as belt_hands_only): a hold
     # on their forearm earned the same 0.1 a step as one on the belt, paying the hold that blocked the lift
     lift_hands_belt = True
+    # lift's regrip (`$SUMO_LIFT_REGRIP`=1, since 2026-12-30, the user's design; off: unset). Gate probe (latest
+    # 2026-12-30 01:xx, 32 seeds a setting, runs/probe/lift_bridge/{stall,nofall,open}_1230): lift's difficulty sat at
+    # 0.76-0.80 for ~40M steps, starts still in the clinch with the hands ~90% back (13 / 32 won); with the bodies apart
+    # the hands closed on B's arms and chest and held them ~1 s (5.6 of 6 s with B braced), the grip action never
+    # opening, until B went over (hikiotoshi 21 / 32 at the gate, won 1). Lifted by grip distance from carry's spot
+    # (1229 probe episodes with both hands on the belt): < 10 cm 90%, 10-20 ~55%, 20-25 36%, 25-30 24%, > 30 ~5%;
+    # from apart the grips landed 30-35 cm off. Forcing off-belt holds open doubled belt grips (8 -> 18 of 32 from 40%
+    # apart) but lifted none: they still landed on the belt's front. Lift had no arm label (`no_arm_help_types`), only
+    # the let-go's open grip on holds off the mawashi; nothing said where to go, or when to close. So:
+    # - the grip label by where each hand is (`_regrip_grip`): holding anything but the mawashi, open; holding the
+    #   mawashi farther than `lift_grip_bad` m from its spot (carry's, `_hand_spots`), open; within `lift_grip_good`,
+    #   closed (between: none, no flicker); a free hand closed only within `lift_grip_good` of its spot. With an arm
+    #   label (`_regrip_arm`, within `hand_help_dist` of B): each hand's target on its spot unless it holds the
+    #   mawashi within `lift_grip_bad` of it (then its own), the arms' effort at least `hand_effort`. Labelled on
+    #   every unhelped lift step, a release weighing `lift_letgo_w`
+    # - the grip's place paid (`_grip_reach`): a potential, `lift_grip_phi` x exp(-d / `lift_grip_scale`) per hand
+    #   holding the mawashi, d its distance from its spot: a far grip is worth little to give up, moving it in pays
+    # - regrip starts (dial `lift_regrip`, `lift_regrip_share`: 0 at the gate): that share of unhelped lift episodes
+    #   starts apart whatever lift's difficulty (`lift_apart` drawn from `lift_hands_split` to 1), left out of the
+    #   difficulty adapter (info "off_dial"); in `lift_regrip_help` of them the label is carried out (imitated, "regrip")
+    # - B kept up until lifted (`lift_regrip_brace`, every lift episode, as strike's dummy: `_brace` spread at
+    #   strike's lean range and cap plus `_anchor`, off for good once B has been raised or off the clay, or both my
+    #   hands have held the mawashi within `lift_grip_bad` of their spots, `_regrip_set`: the lift tips B toward me,
+    #   which a spread brace fights; probe: helped, braced until raised, 2 of 48 lifted with the grips 13 cm off), so a held
+    #   arm can't end the episode by pulling them over before the hands get round (probe: the brace alone changed no
+    #   result, 13 / 13 at the frontier, push-downs and yanks becoming stalls)
+    lift_regrip = os.environ.get("SUMO_LIFT_REGRIP", "") not in ("", "0")
+    lift_regrip_share = 0.0
+    lift_regrip_help = 0.5
+    lift_grip_good = 0.15            # m
+    lift_grip_bad = 0.22             # m
+    lift_grip_phi = 3.0
+    lift_grip_scale = 0.12           # m
+    lift_regrip_brace = True
+    # The regrip's close-in (`lift_close_walk`, 2026-12-30): the walk label (A_GAIT forward / left, Gait.command_for)
+    # asking `lift_close_v` m/s toward where the clinch would put me (B's pelvis the trunks' fronts plus the middle of
+    # `lift_close_gap` toward me, worked out each step: B moves), slowing inside `lift_close_slow` m, standing within
+    # `lift_close_tol`, and the turn facing B (`lift_close_turn` per rad off, clipped); until both grips are set
+    # (`_regrip_set`), then the policy's. Why: with the hands carried to the spot, 30 of 48 helped regrip episodes never
+    # got both on the belt (stalled at 6 s, hands open short of the spot) and those that did lifted ~1.3 s and
+    # dropped B: from the walk-in A stood too far off for carry's rear spot (runs/probe/lift_bridge/regrip2_1230).
+    # Off: carried out, it topples A (48 seeds, helped, runs/probe/lift_bridge/regrip4_1230: A down 27 with the arm label
+    # from 1.2 m, 12 from 0.75 m, 22 at 0.25 m/s, against 5 without the walk; success 4 / 2 / 1 vs 8): the hands, aimed at
+    # the rear spot, jam into B's front and the stiff arms prop A off as the walk drives on, the feet sliding back
+    # (stills: runs/probe/lift_bridge/regrip3_1230 s7004). The policy itself asks a little backward there.
+    lift_close_walk = False
+    lift_close_v = 0.4               # m/s
+    lift_close_slow = 0.3            # m
+    lift_close_tol = 0.04            # m
+    lift_close_turn = 2.0            # turn command per rad
+    # The regrip's start (`lift_regrip_clinch`, 2026-12-30, the user's call after the walk failed): carry's clinch, belly
+    # to belly, with each hand drawn onto a wrong place on the belt (`_misgrip`: theta / phi round its end cap from
+    # `lift_misgrip_th` / `_ph` deg, at least `lift_misgrip_min` m from the spot, past `lift_grip_bad` so the label says
+    # let go), held there; one hand of the two left on its spot `lift_misgrip_one` of the time. Off: drawn apart
+    # (`lift_hands_split`..1 of `lift_apart`, the walk-in's side).
+    lift_regrip_clinch = True
+    lift_misgrip_th = (20.0, 80.0)
+    lift_misgrip_ph = (-15.0, 70.0)
+    lift_misgrip_min = 0.25          # m
+    lift_misgrip_one = 0.3
+    # the sticky belt in a helped regrip episode (Drills.snap_types' grip_snap, `lift_regrip_snap` m): the grip label
+    # closes a hand only within `lift_grip_good` of its spot, so it latches there; a hand hovering 6-10 cm off the
+    # belt at the spot otherwise never closed on it.
+    lift_regrip_snap = 0.08          # m
+    lift_approach_out = 0.15         # m (`_approach`)
+    lift_approach_side = 0.1         # m
+    lift_close_reach = 1.2           # m between the pelvises within which the regrip's arm label reaches for the spots
+    # wait for both (2026-12-30, the user's reading of runs/probe/lift_bridge/regrip7_1230): one hand latched on its
+    # spot pulled in at once (its arm was the policy's), turning B so the other side of the belt went out of reach for
+    # good. Until both grips are set (`_regrip_set`): a hand holding the mawashi near its spot keeps its target where
+    # it took hold (`lift_wait_hold`, in A's heading frame), and B's pelvis is held to its yaw at the start
+    # (`lift_yaw_anchor`: a capped, damped torque about the vertical, x B's weight x 1 m per rad, past `lift_yaw_slack`
+    # rad; a world help on B, every regrip episode, as the brace)
+    lift_wait_hold = True
+    lift_yaw_anchor = 1.0            # x m g x 1 m per rad
+    lift_yaw_slack = 0.05            # rad
+    lift_yaw_damp = 0.3              # s
+    lift_yaw_max = 0.4               # x m g x 1 m
+    _yaw_at = None
+    _hold_at = None                  # (2, 3) a latched hand's target in my heading frame (`lift_wait_hold`), NaN rows free
+    _regrip_ep = False
+    _regrip_helped = False
+    _grip_set = False
+    _grip_phi = None
     # B sized against me in lift episodes (dial `lift_size`, 0..1; None: B as the body draw made it; 2026-12-26, the
     # user's call): height x `lift_size_h`, weight x `lift_size_w`, each range from its [0] at 0 to its [1] at 1, drawn
     # up to `lift_size_tries` times (SumoEnv.reset) until my hands reach the spot (`reach_miss`, carry's start built on
@@ -3102,6 +3199,10 @@ class DrillsAll(Drills):
         self._anchor_at = None
         self._lift_statue = False
         self._lift_legs = False
+        self._regrip_ep = self._regrip_helped = self._off_dial = self._grip_set = False
+        self._yaw_at = None
+        self._hold_at = np.full((2, 3), np.nan)
+        self._grip_phi = Potential(self.gamma)
         self._b_off, self._caught_t, self._catches, self._off_t = False, None, 0, 0.0
         self._plan_start = False
         self._drop_down_t = self._drop_kim = self._drop_gone_t = None
@@ -3117,8 +3218,17 @@ class DrillsAll(Drills):
             if self._lift_statue:
                 self._advancing = self._pressing_b = False
             v = 0.0 if self._helped else float(clip(self.lift_apart, 0.0, 1.0))
+            if self.lift_regrip and not self._helped and float(self.lift_regrip_share) > 0.0:
+                self._regrip_ep = bool(rng.random() < float(self.lift_regrip_share))
+                if self._regrip_ep:      # (lift's regrip: whatever the dial)
+                    clinch = self.lift_regrip_clinch
+                    v = 0.0 if clinch else float(rng.uniform(self.lift_hands_split, 1.0))
+                    self._regrip_helped = bool(rng.random() < float(self.lift_regrip_help))
+                    self._off_dial = True
             if self.lift_hands_back and not self.lift_plan:
                 self._hands_back_start(env, rng, v)
+                if self._regrip_ep and self.lift_regrip_clinch:
+                    self._misgrip(env, rng)
             elif v < 1.0:
                 self._close_start(env, rng, back=v)
                 if rng.random() < float(clip(1.0 - 2.0 * v, 0.0, 1.0)):
@@ -3128,6 +3238,9 @@ class DrillsAll(Drills):
                         self._plan_start = True
                     else:
                         self._clinch(env)
+            if self._regrip_helped and self.lift_regrip_snap > 0.0:
+                g = int(env.opp.mawashi_geom)
+                env.me.grip_snap = ({g}, int(env.model.geom_bodyid[g]), float(self.lift_regrip_snap), True, True)
         if self.ep_type == "lift" and self._helped:
             self._assist_k = float(self.lift_assist * clip(self.hand_hold_level(), 0.0, 1.0))
         if self.ep_type == "lift" and self.lift_cmd:
@@ -3143,6 +3256,9 @@ class DrillsAll(Drills):
         let = self.ep_type == "lift" and self.lift_cmd and self._lift_release(env)
         if self.ep_type != "lift":
             return out
+        if self.lift_regrip and not (self.lift_script or self.lift_plan) and not (
+                let or self._drop_gone_t is not None or self._b_gone(env)):
+            return self._regrip_shape(env, a, out)
         prior = (self._lift_prior(env, out) if self.lift_script else
                  self._plan_prior(env, out) if self.lift_plan else None)
         if prior is None and let and any(g.active for g in env.me.grips[:2]):
@@ -3174,6 +3290,154 @@ class DrillsAll(Drills):
         if off.any() and not let and imi is not None and self.lift_letgo_w:
             imi["weight"] = max(float(imi.get("weight", 1.0)), float(self.lift_letgo_w))
         return out
+
+    def _regrip_shape(self, env, a, out):
+        """lift's regrip (`lift_regrip`): the arm label (hand targets to the spots, effort) with each hand's grip by
+        where it is (`_regrip_grip`), carried out in a helped regrip episode (`_regrip_helped`), a label otherwise.
+        `a` the policy's action, `out` Drills' (unhelped lift: `a`, its arm label left in `_imitate`, replaced here)."""
+        from ..wrestler import A_GRIP
+        grip, release = self._regrip_grip(env)
+        prior = self._regrip_arm(env, a, grip)
+        if prior is None:
+            if np.isnan(grip).all():
+                return out
+            prior = np.full(len(a), np.nan)
+        prior[A_GRIP.start:A_GRIP.stop] = grip
+        walk = self._regrip_walk(env) if self.lift_close_walk else None
+        if walk is not None:
+            prior[A_GAIT] = walk
+        if self._regrip_helped:
+            env.me.grip_allow = None
+            out = self.apply_help(env, a, prior, 1.0, full=True, src="regrip")
+            self.steering = 1.0
+        else:
+            self.label_help(env, out, prior, "regrip")
+        imi = getattr(self, "_imitate", None)
+        if release and imi is not None and self.lift_letgo_w:
+            imi["weight"] = max(float(imi.get("weight", 1.0)), float(self.lift_letgo_w))
+        return out
+
+    def _regrip_arm(self, env, a, grip) -> np.ndarray | None:
+        """lift's regrip arm label (NaN off its dims), or None past `lift_close_reach` of B: each hand's target on
+        its spot (`_hand_spots`) unless it holds the mawashi within `lift_grip_bad` of it (`grip` not -1: its own),
+        the arms' effort at least `hand_effort`."""
+        from ..wrestler import A_EFFORT, A_TARGETS
+        d, w = env.data, env.me
+        if float(norm(d.xpos[env.opp.b["pelvis"]][:2] - d.xpos[w.b["pelvis"]][:2])) > self.lift_close_reach:
+            return None
+        o, Rh, _ = w.heading(d)
+        prior = np.full(len(a), np.nan)
+        spots = self._approach(env)
+        wait = self.lift_wait_hold and not self._regrip_set(env)
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        held = [False, False]
+        for h in range(2):
+            g = w.grips[h]
+            if wait and g.active and g.body == body and grip[h] != -1.0:
+                if np.isnan(self._hold_at[h]).any():
+                    self._hold_at[h] = (d.site_xpos[w.site["hand_l" if h == 0 else "hand_r"]] - o) @ Rh
+                spots[h] = o + Rh @ self._hold_at[h]
+                held[h] = True
+            else:
+                self._hold_at[h] = np.nan
+        acts = self._spot_actions(w, o, Rh, spots, a)
+        t0 = A_TARGETS.start
+        for h in range(2):
+            if held[h] or not (w.grips[h].active and grip[h] != -1.0):
+                prior[t0 + 3 * h:t0 + 3 * h + 3] = acts[h]
+        e = np.asarray(a, dtype=float)[A_EFFORT.start:A_EFFORT.start + 2]
+        prior[A_EFFORT.start:A_EFFORT.start + 2] = np.maximum(e, 2.0 * self.hand_effort - 1.0)
+        return prior
+
+    def _approach(self, env) -> np.ndarray:
+        """(2, 3) world: where the regrip's arm label sends each hand (`lift_approach_out`): its spot, pushed out along
+        the belt's level normal there by `lift_approach_out` m times how far the hand is off the line coming in along it
+        (its distance from that line over `lift_approach_side` m, capped at 1), so a hand beside or in front of their
+        trunk goes round outside it and comes in from outside, not straight through their side (a hand sent straight
+        stalled ~20 cm short, pressed on their flank; runs/probe/lift_bridge/regrip5_1230). 0: the spots."""
+        spots = self._hand_spots(env)
+        if not self.lift_approach_out:
+            return spots
+        d, A = env.data, env.me
+        c = d.geom_xpos[env.opp.mawashi_geom]
+        out = spots.copy()
+        for h in range(2):
+            n = spots[h] - c
+            n[2] = 0.0
+            n /= max(float(norm(n)), 1e-9)
+            rel = d.site_xpos[A.site["hand_l" if h == 0 else "hand_r"]] - spots[h]
+            side = float(norm(rel - max(float(rel @ n), 0.0) * n))
+            out[h] = spots[h] + float(self.lift_approach_out) * min(side / self.lift_approach_side, 1.0) * n
+        return out
+
+    def _regrip_walk(self, env) -> np.ndarray | None:
+        """(3,) the regrip's close-in walk command (`lift_close_walk`: forward, left, turn), None once both grips
+        are set (`_regrip_set`)."""
+        if self._regrip_set(env):
+            return None
+        d, A, B = env.data, env.me, env.opp
+        pa, pb = d.xpos[A.b["pelvis"]][:2], d.xpos[B.b["pelvis"]][:2]
+        u = pb - pa
+        u = u / max(float(norm(u)), 1e-6)
+        goal = pb - (self._front(env, A, u) + self._front(env, B, -u) + 0.5 * sum(self.lift_close_gap)) * u
+        _, Rh, _ = A.heading(d)
+        g = (np.array([*(goal - pa), 0.0]) @ Rh)[:2]
+        gd = float(norm(g))
+        v = np.zeros(2) if gd < self.lift_close_tol else \
+            g / gd * self.lift_close_v * min(1.0, gd / self.lift_close_slow)
+        out = np.zeros(3)
+        out[:2] = A.gait.command_for(v, A.k)
+        f = Rh[:2, 0]
+        err = float(np.arctan2(f[0] * u[1] - f[1] * u[0], f @ u))
+        out[2] = float(clip(self.lift_close_turn * err, -1.0, 1.0))
+        return out
+
+    def _regrip_set(self, env) -> bool:
+        """Have both my hands held their mawashi within `lift_grip_bad` of their spots yet this episode (latched)?
+        The regrip's brace is off from then: the lift tips B toward me, which the brace would fight."""
+        if self._grip_set:
+            return True
+        A, d = env.me, env.data
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        spots = self._hand_spots(env)
+        self._grip_set = all(g.active and g.body == body and float(norm(
+            d.site_xpos[A.site["hand_l" if h == 0 else "hand_r"]] - spots[h])) < self.lift_grip_bad
+            for h, g in enumerate(A.grips[:2]))
+        return self._grip_set
+
+    def _regrip_grip(self, env) -> tuple[np.ndarray, bool]:
+        """(2,) each hand's grip by where it is (`lift_regrip`; +1 closed, -1 open, NaN no label) and whether a
+        hold is being let go: holding anything but the mawashi, open; holding it, closed within `lift_grip_good` m
+        of its spot, open past `lift_grip_bad`; free, closed only within `lift_grip_good` of its spot."""
+        A, d = env.me, env.data
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        spots = self._hand_spots(env)
+        out = np.full(2, np.nan)
+        release = False
+        for h, g in enumerate(A.grips[:2]):
+            dist = float(norm(d.site_xpos[A.site["hand_l" if h == 0 else "hand_r"]] - spots[h]))
+            if g.active and g.body != body:
+                out[h] = -1.0
+            elif g.active:
+                out[h] = 1.0 if dist <= self.lift_grip_good else -1.0 if dist >= self.lift_grip_bad else np.nan
+            else:
+                out[h] = 1.0 if dist <= self.lift_grip_good else -1.0
+            release |= bool(g.active and out[h] < 0.0)
+        return out, release
+
+    def _grip_reach(self, env) -> float | None:
+        """lift's regrip: the potential on each mawashi hold's distance from its spot (`lift_grip_phi`, `_scale`)."""
+        if not (self.lift_regrip and self.ep_type == "lift") or self._grip_phi is None:
+            return None
+        A, d = env.me, env.data
+        body = int(env.model.geom_bodyid[env.opp.mawashi_geom])
+        spots = self._hand_spots(env)
+        phi = 0.0
+        for h, g in enumerate(A.grips[:2]):
+            if g.active and g.body == body:
+                dist = float(norm(d.site_xpos[A.site["hand_l" if h == 0 else "hand_r"]] - spots[h]))
+                phi += self.lift_grip_phi * float(np.exp(-dist / self.lift_grip_scale))
+        return self._grip_phi.step(env, phi)
 
     def _lift_off_belt(self, env) -> np.ndarray:
         """(2,) bool: each of my hands holding them anywhere but the mawashi (`lift_letgo`)."""
@@ -3679,6 +3943,58 @@ class DrillsAll(Drills):
         elif v < 1.0:
             self._close_start(env, rng, back=(v - split) / max(1.0 - split, 1e-9))
 
+    def _misgrip(self, env, rng):
+        """The regrip's clinch start (`lift_regrip_clinch`): each hand moved onto a wrong spot on their belt (see
+        `lift_misgrip_th`), my arms posed there by my IK, latched where the hand reaches the belt; one hand may keep its
+        spot (`lift_misgrip_one`)."""
+        from .carry import belt_spots
+        A, B, d, m = env.me, env.opp, env.data, env.model
+        good = self._hand_spots(env)
+        keep = int(rng.integers(2)) if rng.random() < float(self.lift_misgrip_one) else -1
+        off = float(m.geom_size[A.hand_geoms[0]][0]) - self.hand_press
+        pts = good.copy()
+        for h in range(2):
+            if h == keep:
+                continue
+            best = None
+            for _ in range(12):
+                th = np.radians(rng.uniform(*self.lift_misgrip_th))
+                ph = np.radians(rng.uniform(*self.lift_misgrip_ph))
+                cand = belt_spots(env, th, ph, off)
+                p = cand[int(np.argmin(np.linalg.norm(cand - good[h], axis=1)))]
+                dist = float(norm(p - good[h]))
+                if best is None or dist > best[0]:
+                    best = (dist, p)
+                if dist >= self.lift_misgrip_min:
+                    break
+            pts[h] = best[1]
+        for h in range(2):
+            A.grips[h].reset()
+        o, Rh, _ = A.heading(d)
+        A.targets_local[:2] = (pts - o) @ Rh
+        for _ in range(30):
+            A.plan(d)
+        arms = [i for i, n in enumerate(A.joint_names) if n.startswith(("shoulder_", "elbow_"))]
+        r = A.root_q
+        xy, quat = d.qpos[r:r + 2].copy(), d.qpos[r + 3:r + 7].copy()
+        q = d.qpos[A.qadr].copy()
+        q[arms] = A.q_des[arms]
+        pose = dict(zip(A.joint_names, q))
+        if A.g_qadr is not None:
+            from .. import girdle
+            for i, sd in enumerate("lr"):
+                for j, gn in enumerate(girdle.NAMES):
+                    pose[f"{gn}_{sd}"] = float(A.girdle_des[i][j])
+        pitch = A.pelvis_pitch
+        A.set_pose(d, pose, xy=xy, quat=quat)
+        A.pelvis_pitch = pitch
+        mujoco.mj_forward(m, d)
+        g = int(B.mawashi_geom)
+        body = int(m.geom_bodyid[g])
+        for h in range(2):
+            if A._hand_off(d, h, body, 0.05) <= 0.03:
+                A.latch(d, h, env.grippable[0][g])
+
     def _hands_back(self, env, f):
         """The clinch (`_clinch`, carry's start) with my hands `f` (0..1) of the way back along their path from the
         spots: out from each spot `lift_hands_out` m along the belt's level normal, then to where the hand rests
@@ -3793,6 +4109,12 @@ class DrillsAll(Drills):
             if k > 0.0:
                 self._brace(env, self.strike_brace * k, lean_range=self.strike_brace_lean, cap=self.strike_brace_max)
                 self._anchor(env, self.strike_brace * k)
+        if self.ep_type == "lift" and self.lift_regrip and self.lift_regrip_brace and not self._b_lifted() \
+                and not self._regrip_set(env):
+            self._brace(env, 1.0, lean_range=self.strike_brace_lean, cap=self.strike_brace_max, spread=True)
+            self._anchor(env, 1.0)
+            if self.lift_yaw_anchor > 0.0:
+                self._yaw_hold(env)
         if self.ep_type == "lift" and self._lift_statue and not self._helped and self.lift_braced:
             self._brace(env)
         if self.ep_type == "lift" and self._lift_statue and self.lift_anchor > 0.0:
@@ -3884,7 +4206,8 @@ class DrillsAll(Drills):
         mujoco.mj_applyFT(m, d, np.array([k * w * u[0], k * w * u[1], 0.0]), np.zeros(3), c.copy(), pb,
                           d.qfrc_applied)
 
-    def _brace(self, env, level: float | None = None, lean_range: tuple | None = None, cap: float | None = None):
+    def _brace(self, env, level: float | None = None, lean_range: tuple | None = None, cap: float | None = None,
+               spread: bool | None = None):
         """B's brace (see `lift_brace`): a righting torque on B's pelvis once their centre of
         mass leans past `lift_brace_band` from their feet's midpoint, only while their feet
         bear weight and the lean is moderate, capped (`lift_brace_load`, `_lean`, `_max`).
@@ -3930,7 +4253,9 @@ class DrillsAll(Drills):
         if tq <= 0.0:
             return
         self._brace_now = (self._brace_now[0], tq / top, n)
-        if not self.brace_spread or (self.ep_type == "lift" and not self.lift_brace_spread):
+        if spread is None:
+            spread = self.brace_spread and not (self.ep_type == "lift" and not self.lift_brace_spread)
+        if not spread:
             mujoco.mj_applyFT(m, d, np.zeros(3), tq * n, d.xipos[pelvis], pelvis, d.qfrc_applied)
             return
         # spread (`brace_spread`): the same torque about the feet as forces on every one of B's bodies,
@@ -3967,6 +4292,25 @@ class DrillsAll(Drills):
         if f <= 0.0:
             return
         mujoco.mj_applyFT(m, d, np.array([-u[0] * f, -u[1] * f, 0.0]), np.zeros(3), d.xipos[pelvis], pelvis, d.qfrc_applied)
+
+    def _yaw_hold(self, env):
+        """lift's regrip (`lift_yaw_anchor`): a capped, damped torque about the vertical on B's pelvis toward its
+        heading at the start, past `lift_yaw_slack` rad."""
+        d, m, B = env.data, env.model, env.opp
+        pelvis = B.b["pelvis"]
+        f = d.xmat[pelvis].reshape(3, 3)[:2, 0]
+        yaw = float(np.arctan2(f[1], f[0]))
+        if self._yaw_at is None:
+            self._yaw_at = yaw
+        err = float((yaw - self._yaw_at + np.pi) % (2.0 * np.pi) - np.pi)
+        if abs(err) <= self.lift_yaw_slack:
+            return
+        s = np.sign(err)
+        w = float(d.cvel[pelvis][2])     # (angular z, world)
+        mg = B.body.mass * 9.81
+        tq = self.lift_yaw_anchor * mg * ((abs(err) - self.lift_yaw_slack) + self.lift_yaw_damp * max(w * s, 0.0))
+        tq = min(tq, self.lift_yaw_max * mg)
+        mujoco.mj_applyFT(m, d, np.zeros(3), np.array([0.0, 0.0, -s * tq]), d.xipos[pelvis], pelvis, d.qfrc_applied)
 
     def _lift_anchor(self, env):
         """lift's statue anchored (see `lift_anchor`): strike's anchor at `lift_anchor` x its spring, scaled by the

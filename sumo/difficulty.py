@@ -80,8 +80,10 @@ def episode_success(stage: str, term: bool, trunc: bool, info: dict) -> bool:
 def no_result(info: dict) -> bool:
     """An episode that counts neither way (since 2026-12-10): dodge's B finishing itself
     before it got to me (stages.Drills.evaluate's "hiwaza"). The difficulty adapter and
-    the teachers leave it out; the gate (ladder._episodes) runs another seed in its place."""
-    return bool(info.get("hiwaza"))
+    the teachers leave it out; the gate (ladder._episodes) runs another seed in its place.
+    And (since 2026-12-30) an episode played off its type's dials ("off_dial": drills' lift regrip starts, drawn
+    apart whatever lift's difficulty), whose result says nothing about the dials."""
+    return bool(info.get("hiwaza")) or bool(info.get("off_dial"))
 
 
 def dial_values(dials: dict, difficulty: float) -> dict[str, float]:

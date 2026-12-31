@@ -292,7 +292,11 @@ LADDER = [
                          advance=(0.3, 0.5), still_press=(1.0, 0.5), dodge_touch=(1.5, 0.5),
                          lift_apart=(-1.0, 1.0), lift_b=(-0.5, 1.0), push_press=(-2.0, 0.0),
                          belt_press=(-2.0, 0.0), pull_give=(0.6, 0.0), lift_weight=(0.4, 1.0),
-                         strike_statue=(1.0, 0.0), lift_size=(0.0, 1.0))),
+                         strike_statue=(1.0, 0.0), lift_size=(0.0, 1.0),
+                         # lift_regrip (2026-12-30, stages.DrillsAll.lift_regrip_share, $SUMO_LIFT_REGRIP): that
+                         # share of lift episodes starts apart whatever lift's difficulty (left out of the adapter);
+                         # inert with the switch off, 0 at the gate (the stage's own)
+                         lift_regrip=(0.35, 0.35))),
     # self-play in generations (AlphaGo Zero's evaluator): after each chunk the
     # learner plays `bouts` against the current champion and becomes the next one
     # if it scores >= `win` (draws count half), and doesn't score under 0.5 against
