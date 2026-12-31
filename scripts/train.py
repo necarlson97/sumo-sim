@@ -60,15 +60,19 @@ def save_pair(model: PPO, venv: VecNormalize, base: str, cost_critic: bool = Tru
         run_dirs.replace(base + "_tmp_costcritic.pt", base + "_costcritic.pt")
 
 
+RESTART_DONE = "restart.json"     # (written into the run when a restart-at-save request stopped it)
+
+
 class SaveCallback(BaseCallback):
     """Periodic checkpoints, rolling 'latest', 'best' by mean episode return on the
     stage being trained (rehearsal envs are reported separately), and (for
     self-play) snapshots into the opponent pool."""
 
     def __init__(self, run_dir: str, every: int, pool_every: int | None, env_stages: list[str],
-                 save_best: bool = True):
+                 save_best: bool = True, restart_file: str | None = None):
         super().__init__()
         self.run_dir, self.every, self.pool_every = run_dir, every, pool_every
+        self.restart_file = restart_file
         self.save_best = save_best
         self.env_stages = env_stages
         self.episodes = {st: collections.deque(maxlen=100) for st in dict.fromkeys(env_stages)}
@@ -81,6 +85,9 @@ class SaveCallback(BaseCallback):
         self.rung_start = None  # timestep count when this run dir was first trained (stage curricula)
         self.last_progress = -np.inf
         os.makedirs(os.path.join(run_dir, "checkpoints"), exist_ok=True)
+
+    def _on_training_start(self) -> None:
+        self.n_start = self.model.num_timesteps      # (the restart's steps done count from here)
 
     def _on_step(self) -> bool:
         n = self.num_timesteps
@@ -109,6 +116,14 @@ class SaveCallback(BaseCallback):
             self.last_save = n
             save_pair(self.model, venv, os.path.join(self.run_dir, "checkpoints", f"step_{n}"), False)
             save_pair(self.model, venv, os.path.join(self.run_dir, "latest"))
+            if self.restart_file and os.path.exists(self.restart_file) and \
+                    os.path.getmtime(self.restart_file) > self.t0:    # (one from before this run: it is on that code)
+                # restart at save (ladder.py RESTART_AT_SAVE): stop here, just saved, so the ladder runs the
+                # rest of the chunk on the code on disk now; restart.json says how many steps this run did
+                with open(os.path.join(self.run_dir, RESTART_DONE), "w") as f:
+                    json.dump({"steps_done": int(n - self.n_start), "step": int(n), "t": time.time()}, f)
+                print(f"[{n:>10d}] restart requested ({self.restart_file}): stopping after this save", flush=True)
+                return False
             buf = self.episodes[self.env_stages[0]]
             if len(buf) >= 20:
                 mean_r = float(np.mean([e[0] for e in buf]))
@@ -1012,6 +1027,9 @@ def main():
                     help="lean training toward the episode types it is behind on (sumo/teacher.py)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save-every", type=float, default=500_000)
+    ap.add_argument("--restart-file", default=None,
+                    help="stop just after a checkpoint save while this file exists, writing <run>/restart.json "
+                         "(the steps done); ladder.py then runs the rest of the chunk on the code on disk")
     ap.add_argument("--torch-threads", type=int, default=4)
     ap.add_argument("--device", default="cuda",
                     help="where PPO's networks train and act (cuda: the update is ~15x faster than "
@@ -1468,7 +1486,8 @@ def main():
               + "  ".join(f"{k} {w[k]:g}" for k in names), flush=True)
 
     from stable_baselines3.common.callbacks import CallbackList
-    cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best)]
+    cbs = [SaveCallback(run_dir, int(args.save_every), pool_every, env_stages, save_best=not args.no_best,
+                        restart_file=args.restart_file)]
     if adapter is not None:
         cbs.append(DifficultyCallback(run_dir, args.stage, env_stages, dials, adapter, diff_state))
     if types:

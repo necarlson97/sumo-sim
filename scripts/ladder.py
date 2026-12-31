@@ -370,6 +370,14 @@ DIFFICULTY_MAX = 1.5
 KL_TARGET = 0.01
 # A chunk killed for making no progress (sumo/hang_watch.py) is run again this many times before the ladder stops.
 HANG_RETRIES = 2
+# Restart at save (2026-12-25): while this file exists (its text says why), the running chunk's train.py stops just
+# after its next checkpoint save (every 500k steps, ~15-20 min) and the ladder runs the rest of the chunk (its steps
+# left, the difficulty as training left it) on the code on disk then, waiting first while runs/ab_queue/ladder_paused
+# exists. So a code change reaches training at the next save, losing no steps, not at the next chunk. Only train.py
+# and what it imports reload: a change to ladder.py itself still needs the ladder relaunched.
+# `scripts/ab_queue.py restart-at-save "why"` writes it; the ladder deletes it once honoured.
+RESTART_AT_SAVE = os.path.join(ROOT, "runs", "ab_queue", "restart_at_save")
+LADDER_PAUSED = os.path.join(ROOT, "runs", "ab_queue", "ladder_paused")
 #
 # Body randomization (domain randomization over the league's bodies, after
 # OpenAI's Automatic Domain Randomization): every episode the learner is a
@@ -1464,8 +1472,19 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             cmd += ["--body-difficulty", str(body)]
             os.makedirs(run_dir(st), exist_ok=True)
             save_state(dr_state_path(st), {"difficulty": body})   # also marks the run as randomized (live.py)
-    cmd += (extra or []) + ADDITIONAL_ARGS
+    cmd += (extra or []) + ADDITIONAL_ARGS + ["--restart-file", RESTART_AT_SAVE]
+    # no chunk starts on code mid-edit: wait while the ladder is paused (2026-12-12: one imported half-edited code)
+    if os.path.exists(LADDER_PAUSED):
+        log(f"train {st}: waiting for runs/ab_queue/ladder_paused to go before starting the chunk")
+        while os.path.exists(LADDER_PAUSED):
+            ladder_pid.beat()
+            time.sleep(10)
+    if os.path.exists(RESTART_AT_SAVE):      # this start is on the code on disk already
+        os.remove(RESTART_AT_SAVE)
     log(f"train {st}: {' '.join(cmd[2:])}")
+    done_file = os.path.join(run_dir(st), "restart.json")      # (train.py RESTART_DONE)
+    if os.path.exists(done_file):
+        os.remove(done_file)
     # watched (sumo/hang_watch.py): a chunk with no progress for STALL_S (20 min) is killed with its workers and
     # run again from the same init, HANG_RETRIES times (2026-12-16: one sat blocked starting its workers for 5 h)
     for attempt in range(HANG_RETRIES + 1):
@@ -1473,6 +1492,8 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
             with open(os.path.join(ROOT, "runs", f"{run_name(st)}.log"), "a") as f:
                 hang_watch.run_watched(cmd, run_dir(st), on_poll=ladder_pid.beat,
                                        cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
+            if os.path.exists(done_file):
+                break                   # (the rest runs outside the hang retries: they would rerun this chunk)
             return
         except hang_watch.Hung as e:
             where = "; stacks in " + ", ".join(os.path.relpath(p, ROOT) for p in e.dumps) if e.dumps else \
@@ -1483,6 +1504,25 @@ def train_chunk(rung, steps: float, init: str, fresh: bool = False, extra: list[
                    if again else "Giving up."))
             if not again:
                 raise
+    restart_rest(rung, steps, extra, done_file)
+
+
+def restart_rest(rung, steps: float, extra: list[str] | None, done_file: str):
+    """A chunk stopped at a save by RESTART_AT_SAVE: the rest of its steps from latest.zip, on the code on disk
+    once runs/ab_queue/ladder_paused is gone."""
+    st = rung["stage"]
+    done = int(load_state(done_file, {}).get("steps_done", 0))
+    os.remove(done_file)
+    why = ""
+    if os.path.exists(RESTART_AT_SAVE):
+        with open(RESTART_AT_SAVE) as f:
+            why = f.read().strip()
+        os.remove(RESTART_AT_SAVE)
+    left = int(steps) - done
+    log(f"NOTE: train {st} stopped at a save for a restart ({why or 'no reason given'}): {done} of {int(steps)} "
+        f"steps done" + (f", running the other {left} on the code on disk" if left > 0 else ", chunk complete"))
+    if left > 0:
+        train_chunk(rung, left, os.path.join(run_dir(st), "latest.zip"), False, extra)
 
 
 # ---------------------------------------------------------------------- bout-decided rungs

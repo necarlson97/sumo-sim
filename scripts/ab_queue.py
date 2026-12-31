@@ -1240,6 +1240,23 @@ def cmd_switches(a):
     print(json.dumps(read_switches(), indent=1))
 
 
+RESTART_AT_SAVE = os.path.join(Q, "restart_at_save")
+
+
+def restart_at_save(why: str) -> None:
+    """Ask the running chunk to restart just after its next checkpoint save (ladder.py RESTART_AT_SAVE): its train.py
+    stops there and the ladder runs the rest of the chunk on the code on disk, waiting while ladder_paused exists.
+    The way to bring a code change to the ladder: no steps lost, no re-gates, the chunk's eval clock kept. Not for
+    switches (the ladder's environment, read at its launch) or ladder.py itself: those need a relaunch."""
+    with open(RESTART_AT_SAVE, "w") as f:
+        f.write(why.strip() + "\n")
+    say(f"restart at the next save requested: {why.strip()}")
+
+
+def cmd_restart_at_save(a):
+    restart_at_save(" ".join(a.why) or "code changed")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -1258,6 +1275,9 @@ def main():
     p.set_defaults(fn=cmd_run)
     p = sp.add_parser("switches"); p.add_argument("set", nargs="*"); p.add_argument("--env", action="store_true")
     p.set_defaults(fn=cmd_switches)
+    p = sp.add_parser("restart-at-save", help="the running chunk restarts on the code on disk just after its "
+                      "next checkpoint save (the rest of its steps)")
+    p.add_argument("why", nargs="*"); p.set_defaults(fn=cmd_restart_at_save)
     a = ap.parse_args()
     a.fn(a)
 

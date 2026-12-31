@@ -1075,6 +1075,15 @@ kills a chunk whose beat is 20 min old (`$SUMO_STALL_S`) with its workers and ru
 ladder.log naming the dumps); live.py reports runs silent 10 min (a ladder: 30 min) as live_status.json "stalled",
 which the viewer shows as a stopped coral clock (status_icon.gd `LIVE_HUNG`). A/B arms beat and dump too, unwatched.
 
+**Code changes reach the ladder at the next save** (`ladder.py RESTART_AT_SAVE`): after editing code the ladder's
+training imports (stages, env, rewards, train.py), run `.venv\Scripts\python.exe scripts\ab_queue.py restart-at-save "why"`.
+The running chunk's train.py stops just after its next checkpoint save (500k steps, ~15-20 min; `--restart-file`, the steps
+it did in `<run>/restart.json`) and the ladder runs the rest of the chunk's steps from latest.zip on the code on disk: no
+steps lost, no re-gates, the chunk's eval when it would have been. Don't stop and relaunch the ladder for a code change,
+nor wait for the next chunk. Edit behind `runs/ab_queue/ladder_paused` as before: no chunk (or rest of one) starts while
+it exists. A request older than the running train.py is ignored, and a chunk start clears it. Switches (the ladder's
+environment) and ladder.py itself still need a relaunch.
+
 **No visible windows.** The user works on this PC while jobs run, and every console window that opens grabs
 focus. Start background jobs (probes, batches, waiters, detached launchers) with no window, their output to
 a file: PowerShell `Start-Process ... -WindowStyle Hidden -RedirectStandardOutput ... -RedirectStandardError ...`
