@@ -42,11 +42,6 @@ from .mathutil import clamp, clip, norm
 from .body_tune import HUMAN
 from .muscles import MuscleModel, _sat_count
 
-# Trial trunk_brace (2026-12-29, docs/body_pipeline.md "The trunk's effort"): the trunk's bending joints (lumbar and
-# thoracic flex / lat; not the twist or the neck) driven at the greatest of the head's and the hands' efforts, not the
-# head's alone: the arms working brace the trunk they ride on. The policy kept the head's effort low (the steady-head
-# cost pays a soft trunk), so the trunk sat at its effort-limited cap and moved the hands p50 12 cm off. Off when unset.
-TRUNK_BRACE = os.environ.get("SUMO_TRUNK_BRACE", "0") == "1"
 
 N_ACTIONS = 39
 N_ACTIONS_PRE_GAIT = 32     # policies saved before the walk command (see train.load_init)
@@ -1141,8 +1136,10 @@ class Wrestler:
         self.qd_des = RUN_PD_FF * jog * (self.q_des - q_prev) / self._ctrl_dt if q_prev is not None else None
         self.muscles.begin_step(d.qpos[self.qadr], d.qvel[self.dadr])
         effort = self.effort[self.joint_effort_src]
-        if TRUNK_BRACE:                          # (trial trunk_brace: the trunk braced by the hands' effort too)
-            effort[self.brace_i] = max(self.effort[4], self.effort[0], self.effort[1])
+        # The trunk's bending joints (lumbar and thoracic flex / lat; not the twist or the neck) at the greatest of the
+        # head's and the hands' efforts: the arms working brace the trunk they ride on (trial trunk_brace, baked
+        # 2026-12-31; docs/body_pipeline.md "The trunk's effort").
+        effort[self.brace_i] = max(self.effort[4], self.effort[0], self.effort[1])
         ef, kdr = self.tune.effort_floor, self.tune.kd_ratio
         self._kp = self.kp_full * (ef + (1.0 - ef) * effort)
         self._kd = kdr * self._kp * self._kd_k

@@ -104,7 +104,6 @@ SWITCHES = [
     "SUMO_PULL_HIKI",                    # (Drills._pull_hiki: pull_still's yank 40 cm down and 40 cm in; the snap scored from 0.06 x my weight; trial pull_hiki)
     "SUMO_PULL_PLACE",                   # (Drills.pull_place: pull pays every hand's force on B, hold or push, wherever it is; reach to belt / wrist / hook spots; no back pay; trial pull_place)
     "SUMO_PULL_POSTURE",                 # (Drills.pull_postures: pull's B in one of own / arms_up / lean / upright each episode; trial pull_posture)
-    "SUMO_TRUNK_BRACE",                 # (wrestler.TRUNK_BRACE: the trunk's bending joints at max(head, hands) effort, 1; trial trunk_brace)
     "SUMO_STRIKE_RANGE",                 # (Drills.strike_range: strike's help holds "LO,HI" m from B, stepping at SPEED; trial strike_range)
     "SUMO_LIFT_REGRIP",                  # (DrillsAll.lift_regrip: lift's grip label by place, grip-spot pay, apart regrip starts, B braced until lifted)
 ]

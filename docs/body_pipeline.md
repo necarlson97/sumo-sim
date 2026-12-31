@@ -116,7 +116,7 @@ the 2026-12-19 policy, 120 gate-like episodes a stage, paired): drills_advanced 
 Baked in without an A/B (the user's call: no harm untrained): `HUMAN.trunk_servo`. Nothing built from the body needs rebuilding (docs/body_change_checklist.md): the
 posture tables are static and a stiffer, better damped trunk only holds them better.
 
-**The trunk's effort** (2026-12-29, after the heading's yaw below: what keeps the trunk off its plan). The trunk's joints
+**The trunk's effort** (2026-12-29; braced by the hands' effort since 2026-12-31, trial trunk_brace; after the heading's yaw below: what keeps the trunk off its plan). The trunk's joints
 (lumbar, thoracic) take their effort from the head's (`joint_effort_src` 4, as the neck), so the head's effort sets the
 trunk's stiffness (`effort_floor` 0.05 + the rest x effort) and its force cap (`DRIVE_FLOOR` 0.15 + 0.85 x effort). The
 policy keeps it low: p50 0.35 in drills_advanced (dodge 0.18, strike 0.38, lift 0.90), 0.20 in the run, 0.00 in
@@ -164,6 +164,15 @@ The trial (the user's call 2026-12-29: the trunk-only brace, the neck kept on th
 table's last column): `$SUMO_TRUNK_BRACE` (`wrestler.TRUNK_BRACE`, `Wrestler.brace_i`: lumbar and thoracic flex / lat at
 max(head, hand_l, hand_r) effort, both wrestlers), queued 2026-12-29 as `runs/ab_queue/trunk_brace` after heading_hip
 (both act on everything, so each runs alone), the same rule as heading_hip's: harmed rolls back, otherwise bake.
+
+**Verdict** (2026-12-31 02:03, `runs/ab_queue/trunk_brace`, a 2-chunk window): HELPED, baked the same day
+(`Wrestler.begin_step` braces the trunk always; the switch is gone). Against the rollback point
+(`runs/median_drills_advanced_v27`), the same seeds: pooled 68 gained vs 55 lost (p 0.28); harder_perturbed 9 / 1
+(p 0.02), recover 7 / 0 (p 0.016), stand_perturbed 7 / 4, drills_simple 8 / 5, goto_opponent 11 / 13, run 3 / 8 (p 0.23);
+drills_advanced 19 / 23 (p 0.64), its strike type 2 / 7 (p 0.18) and the precision types pooled 5 / 10: the balance
+stages gained as the frozen evals said, the hands' precision didn't (yet). The rung's difficulty climbed 0.024 in the
+window against 0.005 over as many steps before, its chunk eval 0.53 -> 0.61; value loss 0.22 in the first 5 updates
+(0.04 before), 0.04 after; KL and std unchanged.
 
 ## The heading's yaw (2026-12-28: measured; trial heading_hip HELPED, baked 2026-12-29)
 
