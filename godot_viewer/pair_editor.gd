@@ -129,6 +129,16 @@ var _pose_spins := {}         # "shift_x", "shift_z", "view" -> SpinBox
 var _pose_box: Control
 var _j_spins := {}            # part -> [SpinBox x3]
 var _reach_label: Label
+var _check_grid: GridContainer   # the grip's 5 x 5 pairing check (_check_pairings)
+var _bad_handles := {}        # "W:hand_l" -> true: handles whose limb is past its allowance (_colour_handles)
+var _audit := {}              # grip|a|b|posture|edits -> issues: the pickers' options checked (_refresh_audit)
+var _audit_root: Node3D       # hidden: the figures those are posed on, so the view never changes
+var _audit_figs := {}         # "a|b" -> [W, L]
+var _audit_gen := 0
+var _audit_for := ""          # what the pickers were last checked for
+var _audit_tick := 0.0
+var _dot: ImageTexture
+var _grid_for := ""              # ... which grip it shows
 var _loading := false
 
 # reference photos
@@ -173,6 +183,8 @@ func _ready() -> void:
 			start = "scene:" + arg.substr(8)
 		elif arg.begins_with("--grip="):
 			start = "grip:" + arg.substr(7)
+		elif arg.begins_with("--shot-wait="):         # s before a --shot (the pickers' check needs ~0.4 s an option)
+			_shot_wait = float(arg.substr(12))
 		elif arg.begins_with("--grip-pair="):
 			grip_pair = Array(arg.substr(12).split(","))
 		elif arg.begins_with("--pair="):
@@ -216,6 +228,10 @@ func open(still := "") -> void:
 				_place_handles()
 	if OS.get_cmdline_user_args().has("--pair-selftest"):
 		_selftest()
+	elif Array(OS.get_cmdline_user_args()).any(func(a) -> bool: return str(a).begins_with("--grip-check")):
+		await get_tree().process_frame
+		_grip_check_all()
+		get_tree().quit()
 	elif Array(OS.get_cmdline_user_args()).any(func(a) -> bool: return str(a).begins_with("--grip-export")):
 		await get_tree().process_frame
 		_grip_export()
@@ -307,6 +323,383 @@ func _selftest() -> void:
 	get_tree().quit()
 
 
+# ---------------------------------------------------------------------- pose check
+
+## Can the posed pair happen in the sim? (docs/grip_rung.md roadmap 1.) Parts may press into each other as far as
+## their softness lets them (belly and chest are fat: docs/soft_belly.md, ~6 cm belly into belly at 1 kN), a hand as
+## far as a grip presses in; deeper, a segment cuts through another and the pose can't be held. Per pair of parts
+## the deepest overlap (posed_wrestler.gd depth(): round cones, the replay's shapes, the sim's) against ALLOW:
+const SOFT := ["abdomen", "chest"]
+## The limits are force budgets, read off the sim (scripts/grip_poses.py --check, docs/grip_rung.md roadmap 1): depth
+## there is force, each part's softness.
+const ALLOW_SOFT := 0.08       # m, soft into soft (two bellies share the squash): ~1 kN; a heavier pair's more:
+const SOFT_HEAVY := [150.0, 225.0, 0.11]   # the pair's mean kg from which it grows, where it stops, and to what
+                               # (carry episodes of the live policy, 24 with random bodies, 2026-12-31: bellies pressed to
+                               # 6-8 cm at ~150 kg, 8-10 at ~190, 10-11 at 230-277 kg against 150-175, at 1-3.5 kN)
+const ALLOW_HALF := 0.06       # a hard part (or a hand) into the other's belly or chest: ~400 N, the fat's give
+                               # before it bottoms out (past 6.5 cm 1.1-1.7 kN)
+const ALLOW_OWN := 0.04        # a hard part into one's own belly or chest: stiffer, the arm pressing the trunk it hangs
+                               # from (~230-490 N at 3-5 cm, ~800 N at 5-6)
+const ALLOW_HAND := 0.03       # a hand into a hard part (the belt, an arm): the sim never lets it past 2 cm; posed
+                               # 3-10 cm in it presses 400-580 N on the surface
+const ALLOW_HARD := 0.015      # hard into hard (bones, the belt over the pelvis): ~300-400 N, ~2 kN by 3-4 cm
+const REACH_TOL := 0.03        # m a posed hand may end from its target (the IK fell short past it)
+## A's own parts against each other: the arms against the trunk, thighs and head; each leg against the other's
+## shin. (Joined parts are left out: the upper arm and the chest it hangs from, its shoulder joint 3 cm inside the
+## chest's side; the trunk's own capsules; the two thighs, which don't collide in the sim.)
+const OWN_PAIRS := [["upper_arm", ["abdomen", "mawashi", "thigh_l", "thigh_r"]],
+	["forearm", ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r"]],
+	["hand", ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r"]]]
+const BAD_HANDLE := Color(1.0, 0.45, 0.36, 0.6)      # coral: a limb past its allowance
+## Which handle answers for a part: an arm's to its elbow and hand, a leg's to its knee and foot, the chest and head to
+## the head (it bends the trunk), the belly and belt to the pelvis. (No collarbone handle: the policy can't set it, the
+## hand's target does, posed_wrestler.gd _girdle as sumo/girdle.py.)
+const PART_HANDLES := {"clavicle": ["elbow"], "upper_arm": ["elbow"], "forearm": ["elbow", "hand"],
+	"hand": ["hand"], "thigh": ["knee"], "shin": ["knee", "foot"], "foot": ["foot"], "abdomen": ["pelvis"],
+	"chest": ["head"], "head": ["head"], "mawashi": ["pelvis"], "pelvis": ["pelvis"]}
+
+
+static func _allow(a: String, b: String, own := false, soft := ALLOW_SOFT) -> float:
+	var ka := a.trim_suffix("_l").trim_suffix("_r")
+	var kb := b.trim_suffix("_l").trim_suffix("_r")
+	var sa := SOFT.has(ka)
+	var sb := SOFT.has(kb)
+	if sa and sb:
+		return soft
+	if sa or sb:
+		return ALLOW_OWN if own else ALLOW_HALF
+	if ka == "hand" or kb == "hand":
+		return ALLOW_HAND
+	return ALLOW_HARD
+
+
+static func _handles_of(part: String) -> Array:
+	var side := part.right(2) if part.ends_with("_l") or part.ends_with("_r") else ""
+	var k := part.trim_suffix(side)
+	var out: Array = []
+	for h in PART_HANDLES.get(k, []):
+		out.append(h if h in ["head", "pelvis"] else h + side)
+	return out
+
+
+## The posed pair as it stands: [{"what", "depth", "allow", "parts": [[side, part], ..]}] past their allowance, worst
+## first, and the reach misses ("parts" empty).
+func _pose_check(s := "W") -> Array:
+	return _check_figs(figs[s], figs["L" if s == "W" else "W"], (_pose()[s] as Dictionary).get("reach", {}), s)
+
+
+## Soft into soft for a pair weighing `ma` and `mb` kg (0: unknown, ALLOW_SOFT).
+static func soft_allow(ma: float, mb: float) -> float:
+	if ma <= 0.0 or mb <= 0.0:
+		return ALLOW_SOFT
+	var k := clampf((0.5 * (ma + mb) - SOFT_HEAVY[0]) / (SOFT_HEAVY[1] - SOFT_HEAVY[0]), 0.0, 1.0)
+	return lerpf(ALLOW_SOFT, SOFT_HEAVY[2], k)
+
+
+static var _kg := {}
+
+## A body's weight (kg): a grip body's from data/grip_bodies.json, a roster wrestler's from their file, else 0.
+static func mass_of(id: String) -> float:
+	if _kg.has(id):
+		return _kg[id]
+	var m := 0.0
+	var gb: Dictionary = (GripPoses.bodies as Dictionary).get(id, {}) if GripPoses.bodies is Dictionary else {}
+	if gb.has("grip"):
+		m = float(gb["grip"].get("mass", 0.0))
+	else:
+		var f := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../data/wrestlers/%s.json" % id), FileAccess.READ)
+		if f != null:
+			var d = JSON.parse_string(f.get_as_text())
+			if d is Dictionary:
+				m = float(d.get("weight_kg", 0.0))
+	_kg[id] = m
+	return m
+
+
+static func _check_figs(f, o, reach: Dictionary, s := "W") -> Array:
+	var os_ := "L" if s == "W" else "W"
+	var soft := soft_allow(float(f.get_meta("kg", 0.0)), float(o.get_meta("kg", 0.0)))
+	var out: Array = []
+	var shapes := {}
+	for k in f.geoms:
+		var sh: Dictionary = f.shape(k)
+		if not sh.is_empty():
+			shapes[k] = sh
+	var oshapes := {}
+	for k in o.geoms:
+		var sh: Dictionary = o.shape(k)
+		if not sh.is_empty():
+			oshapes[k] = sh
+	for a in shapes:
+		for b in oshapes:
+			var d := maxf(Posed.depth(shapes[a], oshapes[b]), Posed.depth(oshapes[b], shapes[a]))
+			var al := _allow(a, b, false, soft)
+			if d > al:
+				out.append({"what": "%s in B's %s" % [a, b], "depth": d, "allow": al, "parts": [[s, a], [os_, b]]})
+	for side in ["_l", "_r"]:
+		for pr in OWN_PAIRS:
+			var a: String = pr[0] + side
+			if not shapes.has(a):
+				continue
+			for b in pr[1]:
+				if not shapes.has(b):
+					continue
+				var d := maxf(Posed.depth(shapes[a], shapes[b]), Posed.depth(shapes[b], shapes[a]))
+				var al := _allow(a, b, true)
+				if d > al:
+					out.append({"what": "%s in own %s" % [a, b], "depth": d, "allow": al, "parts": [[s, a], [s, b]]})
+		var shin: String = "shin" + side
+		var other: String = "shin" + ("_r" if side == "_l" else "_l")
+		if side == "_l" and shapes.has(shin) and shapes.has(other):
+			var d := maxf(Posed.depth(shapes[shin], shapes[other]), Posed.depth(shapes[other], shapes[shin]))
+			if d > ALLOW_HARD:
+				out.append({"what": "shins crossed", "depth": d, "allow": ALLOW_HARD, "parts": [[s, shin], [s, other]]})
+	out.sort_custom(func(x, y) -> bool: return x["depth"] - x["allow"] > y["depth"] - y["allow"])
+	for eff in reach:
+		var t: Array = reach[eff]
+		var tgt: Vector3 = f.target(t, o)
+		var at: Vector3 = (f.geoms[eff][0] as Node3D).global_position if eff.begins_with("hand") \
+			else (f.parts[eff] as Node3D).global_position
+		var miss := at.distance_to(tgt)
+		if miss > REACH_TOL:
+			out.append({"what": "%s short of its %s" % [eff, "clay" if t[0] == "clay" else "target"], "depth": miss,
+				"allow": REACH_TOL, "parts": []})
+	return out
+
+
+# ---------------------------------------------------------------------- the pickers' check
+
+## What the pickers show: the grip, the pairing, its posture and its edits.
+func _audit_stamp() -> String:
+	if not _is_grip():
+		return ""
+	var g: String = _e()["id"]
+	return "%s|%s|%s|%s|%d" % [g, grip_pair[0], grip_pair[1], GripPoses.posture_of(g), hash(JSON.stringify(GripPoses.layers(g)))]
+
+
+## Each A body (with this B), B body (with this A) and B posture (this pairing) posed on the hidden figures, one a
+## frame, and its option dotted green (nothing past its allowance) or red (tooltip: what), the button red too when the
+## shown pose is. Cached by the grip's edits, so only what an edit touched is posed again.
+func _refresh_audit() -> void:
+	if not _is_grip() or not _g_picks.has("posture"):
+		return
+	_audit_gen += 1
+	var gen := _audit_gen
+	_audit_for = _audit_stamp()
+	var g: String = _e()["id"]
+	var a: String = grip_pair[0]
+	var b: String = grip_pair[1]
+	var post := GripPoses.posture_of(g)
+	var edits := hash(JSON.stringify(GripPoses.layers(g)))
+	var ids := GripPoses.body_ids()
+	var todo: Array = []
+	for x in ids:
+		todo.append(["a", ids.find(x), x, x if GripPoses.LIKE_WITH_LIKE else b, post])
+	if not GripPoses.LIKE_WITH_LIKE:
+		for x in ids:
+			todo.append(["b", ids.find(x), a, x, post])
+	for i in GripPoses.postures.size():
+		todo.append(["posture", i, a, b, GripPoses.postures[i]])
+	for t in todo:
+		_paint_option(t, _audit.get("%s|%s|%s|%s|%d" % [g, t[2], t[3], t[4], edits]))
+	for t in todo:
+		var key := "%s|%s|%s|%s|%d" % [g, t[2], t[3], t[4], edits]
+		if not _audit.has(key):
+			await get_tree().process_frame
+			if gen != _audit_gen or not _is_grip():
+				return
+			_audit[key] = _audit_pose(g, t[2], t[3], t[4])
+		_paint_option(t, _audit[key])
+
+
+func _audit_pose(g: String, a: String, b: String, posture: String) -> Array:
+	if _audit_root == null:
+		_audit_root = Node3D.new()
+		_audit_root.visible = false
+		add_child(_audit_root)
+	var pk := a + "|" + b
+	if not _audit_figs.has(pk):
+		var geoms: Array = []
+		var ids := {"W": a, "L": b}
+		var prefixes := {"W": "a_", "L": "b_"}
+		for s in SIDES:
+			for gm in GripPoses.bodies[ids[s]]["geoms"]:
+				var c: Dictionary = gm.duplicate(true)
+				c["name"] = prefixes[s] + str(gm["name"]).trim_prefix("a_")
+				geoms.append(c)
+		var pairf: Array = []
+		for s in SIDES:
+			var w := Posed.new()
+			w.set("clear_arms", s == "W")
+			w.build(GripPoses.bodies[ids[s]], prefixes[s], geoms)
+			w.set_meta("kg", mass_of(ids[s]))
+			_audit_root.add_child(w)
+			pairf.append(w)
+		_audit_figs[pk] = pairf
+	var fw = _audit_figs[pk][0]
+	var fl = _audit_figs[pk][1]
+	var p := GripPoses.pose(g, a, b)
+	var st: Dictionary = GripPoses.stones[b]
+	(p["L"] as Dictionary)["frame"] = st.get(posture, st.values()[0])
+	fw.place(_spec(p, "W"))
+	fl.place(_spec(p, "L"))
+	fl.reach(fw)
+	fw.reach(fl)
+	return _check_figs(fw, fl, (p["W"] as Dictionary).get("reach", {})).filter(
+		func(it) -> bool: return not (it["parts"] as Array).is_empty())
+
+
+func _paint_option(t: Array, issues) -> void:
+	var ob: OptionButton = _g_picks[t[0]]
+	if _dot == null:
+		var img := Image.create(12, 12, false, Image.FORMAT_RGBA8)
+		for y in 12:
+			for x in 12:
+				var d := Vector2(x + 0.5, y + 0.5).distance_to(Vector2(6, 6))
+				img.set_pixel(x, y, Color(1, 1, 1, clampf(5.5 - d, 0.0, 1.0)))
+		_dot = ImageTexture.create_from_image(img)
+	var i: int = t[1]
+	var col := Color(0.6, 0.6, 0.6, 0.5) if issues == null else (Color("d0563c") if not (issues as Array).is_empty()
+		else Color("3c9a6a"))
+	ob.set_item_icon(i, _dot)
+	ob.get_popup().set_item_icon_modulate(i, col)
+	ob.set_item_tooltip(i, "checking…" if issues == null else _check_text(issues))
+	if i == ob.selected:
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			ob.add_theme_color_override(k, col)
+		if issues != null and not (issues as Array).is_empty():
+			ob.add_theme_color_override("font_color", Color("d0563c"))
+			ob.add_theme_color_override("font_hover_color", Color("d0563c"))
+		else:
+			ob.remove_theme_color_override("font_color")
+			ob.remove_theme_color_override("font_hover_color")
+
+
+## The overlaps' handles on screen coral (W's against L, and L's own on a kimarite, where both are posed).
+func _colour_handles() -> void:
+	if figs.is_empty():
+		return
+	var bad := {}
+	var sides: Array = ["W"] if _is_grip() else ["W", "L"]
+	for s in sides:
+		for it in _pose_check(s):
+			for sp in it["parts"]:
+				for h in _handles_of(sp[1]):
+					bad[sp[0] + ":" + h] = true
+	_bad_handles = bad
+	for key in _handles:
+		if key != _hover:
+			(_handles[key][1] as StandardMaterial3D).albedo_color = _handle_color(key)
+
+
+func _handle_color(key: String) -> Color:
+	return BAD_HANDLE if _bad_handles.has(key) else HANDLE_COLOR[key.get_slice(":", 0)]
+
+
+static func _check_text(issues: Array) -> String:
+	if issues.is_empty():
+		return "check: ✓ no part through another, hands and feet on their targets"
+	var lines: Array = []
+	for it in issues.slice(0, 5):
+		lines.append("⚠ %s %.1f cm (allowed %.1f)" % [it["what"], it["depth"] * 100.0, it["allow"] * 100.0])
+	if issues.size() > 5:
+		lines.append("  + %d more" % (issues.size() - 5))
+	return "\n".join(lines)
+
+
+## Every pairing of the grip on screen checked (GripPoses.pairs: like with like, a cell a body; else the 5 x 5 grid,
+## A rows, B columns) ✓ / ⚠, each cell's tooltip its issues; a click opens that pairing.
+func _check_pairings() -> void:
+	if not _is_grip():
+		return
+	var keep := grip_pair.duplicate()
+	var ids := GripPoses.body_ids()
+	var res := {}
+	for pr in GripPoses.pairs():
+		grip_pair = pr.duplicate()
+		_show()
+		res[GripPoses.key(pr[0], pr[1])] = _pose_check()
+	grip_pair = keep
+	_show()
+	_fill_check_grid(res)
+	var bad := res.keys().filter(func(k) -> bool: return not (res[k] as Array).is_empty())
+	_say("%s: %d of %d pairings ✓%s" % [_e()["id"], res.size() - bad.size(), res.size(),
+		"" if bad.is_empty() else "  ⚠ " + ", ".join(bad)])
+
+
+func _fill_check_grid(res: Dictionary) -> void:
+	if _check_grid == null:
+		return
+	for c in _check_grid.get_children():
+		c.queue_free()
+	_grid_for = _e()["id"]
+	var ids := GripPoses.body_ids()
+	var like := GripPoses.LIKE_WITH_LIKE
+	_check_grid.columns = ids.size() if like else ids.size() + 1
+	if not like:
+		_check_grid.add_child(Style.label("A \\ B", 10, Style.INK_SOFT, 700))
+	for b in ids:
+		_check_grid.add_child(Style.label(str(b).left(5), 10, Style.INK_SOFT, 700))
+	for a in ids:
+		if not like:
+			_check_grid.add_child(Style.label(str(a).left(5), 10, Style.INK_SOFT, 700))
+		for b in ids:
+			if like and a != b:
+				continue
+			var issues: Array = res.get(GripPoses.key(a, b), [])
+			var btn := Button.new()
+			btn.text = "✓" if issues.is_empty() else "⚠"
+			btn.tooltip_text = "%s : %s\n%s" % [a, b, _check_text(issues)]
+			btn.focus_mode = Control.FOCUS_NONE
+			btn.add_theme_color_override("font_color", Color("3c9a6a") if issues.is_empty() else Color("d0563c"))
+			var aa: String = a
+			var bb: String = b
+			btn.pressed.connect(func() -> void:
+				grip_pair = [aa, bb]
+				_g_picks["a"].select(ids.find(aa))
+				_g_picks["b"].select(ids.find(bb))
+				_show())
+			_check_grid.add_child(btn)
+
+
+## `--grip-check[=g,..]`: every grip (or those) x pairing checked, printed and written to runs/grip_poses/check.json.
+func _grip_check_all() -> void:
+	var only: Array = GripPoses.GRIPS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--grip-check="):
+			only = Array(arg.substr(13).split(","))
+	var keep_e := entry
+	var keep_pair := grip_pair.duplicate()
+	var report := {}
+	for i in entries.size():
+		if entries[i]["kind"] != "grip" or not only.has(entries[i]["id"]):
+			continue
+		entry = i
+		var g: String = entries[i]["id"]
+		report[g] = {}
+		for pr in GripPoses.pairs():
+			var a: String = pr[0]
+			var b: String = pr[1]
+			if true:
+				grip_pair = [a, b]
+				_show()
+				var issues := _pose_check()
+				var rows: Array = []
+				for it in issues:
+					rows.append([it["what"], snappedf(it["depth"], 0.001), it["allow"]])
+				report[g][GripPoses.key(a, b)] = rows
+				print("grip check %-12s %-24s %s" % [g, GripPoses.key(a, b) + "@" + GripPoses.posture_of(g),
+					"ok" if rows.is_empty() else _check_text(issues).replace("\n", " | ")])
+	var path := ProjectSettings.globalize_path("res://").path_join("../runs/grip_poses/check.json").simplify_path()
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(report, "\t"))
+	f.close()
+	print("grip check -> ", path)
+	entry = keep_e
+	grip_pair = keep_pair
+
+
 # ---------------------------------------------------------------------- grip export
 
 const EXPORT_POINTS := {"hand_l": "hand_l", "hand_r": "hand_r", "elbow_l": "forearm_l", "elbow_r": "forearm_r",
@@ -335,8 +728,10 @@ func _grip_export() -> void:
 		entry = i
 		var g: String = entries[i]["id"]
 		out[g] = {}
-		for a in a_ids:
-			for b in GripPoses.body_ids():
+		for pr in GripPoses.pairs():
+			var a: String = pr[0]
+			var b: String = pr[1]
+			if a_ids.has(a):
 				grip_pair = [a, b]
 				var t1 := Time.get_ticks_msec()
 				_show()
@@ -353,7 +748,11 @@ func _grip_export() -> void:
 						var q: Vector3 = inv * w
 						pts[k] = [snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001)]
 					var sp: Dictionary = _pose()["W"]
-					out[g]["%s:%s@%s" % [a, b, post]] = {"points": pts, "spec": PairPoses._encode(sp)}
+					var clav := {}             # (the collarbones' (lift, forward) degrees the reach gave: the check compares the sim's)
+					for side in fw.clavicle_turn:
+						var c: Vector2 = fw.clavicle_turn[side]
+						clav["clavicle" + side] = [snappedf(c.x, 0.01), snappedf(c.y, 0.01)]
+					out[g]["%s:%s@%s" % [a, b, post]] = {"points": pts, "spec": PairPoses._encode(sp), "clavicle": clav}
 				printt("grip export", g, a, b, "show ms", t2 - t1, "poses ms", Time.get_ticks_msec() - t2)
 		print("grip export %s: %d poses (%.0f s)" % [g, out[g].size(), (Time.get_ticks_msec() - t0) / 1000.0])
 	var path := ProjectSettings.globalize_path("res://").path_join(GripPoses.SOLVED).simplify_path()
@@ -447,6 +846,7 @@ func _show(home := false) -> void:
 		else:
 			w.set("clear_arms", true)       # as the museum poses them
 		w.build(src[body_ids[s]], prefixes[s], geoms)
+		w.set_meta("kg", mass_of(body_ids[s]))
 		_world.add_child(w)
 		figs[s] = w
 	for s in SIDES:
@@ -497,6 +897,10 @@ func _show(home := false) -> void:
 		_ring_key = "W:pelvis"
 	_pair_row.visible = not _is_scene() and not _is_grip()
 	_grip_row.visible = _is_grip()
+	if _check_grid and _grid_for != "" and (not _is_grip() or _e()["id"] != _grid_for):
+		for c in _check_grid.get_children():       # (another grip's check)
+			c.queue_free()
+		_grid_for = ""
 	if _is_grip() and _g_picks.has("posture"):
 		(_g_picks["posture"] as OptionButton).select(maxi(0, GripPoses.postures.find(GripPoses.posture_of(_e()["id"]))))
 	if _is_grip():
@@ -549,6 +953,7 @@ func _repose() -> void:
 	figs[order[0]].reach(figs[order[1]])
 	figs[order[1]].reach(figs[order[0]])
 	_place_handles()
+	_show_joints()
 
 
 func _place_handles() -> void:
@@ -557,6 +962,7 @@ func _place_handles() -> void:
 		var kind: String = key.get_slice(":", 1)
 		(_handles[key][0] as Node3D).global_position = _handle_at(figs[s], kind)
 	_update_rings()
+	_colour_handles()
 
 
 func _handle_at(f, kind: String) -> Vector3:
@@ -688,7 +1094,7 @@ func _set_hover(key: String) -> void:
 	if key == _hover:
 		return
 	if _handles.has(_hover):
-		(_handles[_hover][1] as StandardMaterial3D).albedo_color = HANDLE_COLOR[_hover.get_slice(":", 0)]
+		(_handles[_hover][1] as StandardMaterial3D).albedo_color = _handle_color(_hover)
 	if _hover.begins_with("ring:"):
 		var i := int(_hover.get_slice(":", 1))
 		(_rings[i][1] as StandardMaterial3D).albedo_color = Color(RING_COLORS[i], 0.95)
@@ -779,6 +1185,7 @@ func _drag_to(px: Vector2) -> void:
 		_temp = {s: t}
 		_repose()
 		t["j"] = _bend_trunk(f, pt)
+
 	_temp = {s: t}
 	_repose()
 	if kind == "pelvis" or kind == "head":
@@ -1360,26 +1767,59 @@ func _load_panel() -> void:
 		_pose_spins["shift_z"].value = sh.y
 		_pose_spins["view"].value = float(p.get("view", 0.0))
 	var reach: Dictionary = sp.get("reach", {}) if not scene else {}
-	var j: Dictionary = sp.get("j", {})
-	for part in J_PARTS:
-		var base: String = part.trim_suffix("_l").trim_suffix("_r")
-		var v: Vector3 = j.get(part, j.get(base, Vector3.ZERO))
-		var ik := false
-		for eff in reach:
-			if CHAIN[eff].has(part):
-				ik = true
-		for i in 3:
-			var sb: SpinBox = _j_spins[part][i]
-			sb.value = v[i]
-			sb.editable = not ik and not (part.begins_with("clavicle") and i == 2)
-			sb.tooltip_text = "set by the reach (IK): drag the hand / foot off the body to free it" if ik else ""
+	_show_joints()
 	var lines: Array = []
 	for eff in ["hand_l", "hand_r", "foot_l", "foot_r"]:
 		lines.append("%s  %s" % [eff, _target_text(reach[eff]) if reach.has(eff) else "free"])
 		if sp.has("pole_" + eff):
 			lines[-1] += "   pole %s" % [sp["pole_" + eff]]
+	if _is_grip() and not _fast:
+		lines.append("")
+		lines.append(_check_text(_pose_check()))
 	_reach_label.text = "\n".join(lines)
 	_loading = false
+
+
+## The joints panel: a part a reach moves (IK) shows the angles the figure has now, greyed; a collarbone follows its
+## hand's reach as the sim's does (posed_wrestler.gd _girdle), so on a reaching side, and always on a grip (the policy
+## has no collarbone of its own to set), it shows what the reach gave and isn't typed. Others show the pose's own.
+func _show_joints() -> void:
+	if figs.is_empty() or _j_spins.is_empty():
+		return
+	var keep := _loading
+	_loading = true
+	var sp: Dictionary = _pose()[sel]
+	var f = figs[sel]
+	var reach: Dictionary = sp.get("reach", {}) if not _is_scene() else {}
+	var j: Dictionary = sp.get("j", {})
+	for part in J_PARTS:
+		var base: String = part.trim_suffix("_l").trim_suffix("_r")
+		var v: Vector3 = j.get(part, j.get(base, Vector3.ZERO))
+		var ik := false
+		var why := "set by the reach (IK): drag the hand / foot off the body to free it"
+		for eff in reach:
+			if CHAIN[eff].has(part):
+				ik = true
+		if part.begins_with("clavicle"):
+			var side: String = part.right(2)
+			var carried: bool = reach.has("hand" + side) and not (j.has(part) or j.has("clavicle"))
+			if carried or _is_grip():
+				ik = true
+				why = "carried by the hand's reach, as the sim's collarbone (sumo/girdle.py): no value of its own"
+			if f.clavicle_turn.has(side) and not (j.has(part) or j.has("clavicle")):
+				var c: Vector2 = f.clavicle_turn[side]
+				v = Vector3(c.x, c.y, 0.0)
+		elif ik and f.parts.has(part):
+			# (posed_wrestler.gd _joint: Rz(flex) Rx(abduct * side) Ry(twist * side), so ZXY Euler read back)
+			var e: Vector3 = (f.parts[part] as Node3D).basis.orthonormalized().get_euler(EULER_ORDER_ZXY)
+			var sg := -1.0 if part.ends_with("_r") else 1.0
+			v = Vector3(rad_to_deg(e.z), rad_to_deg(e.x) * sg, rad_to_deg(e.y) * sg)
+		for i in 3:
+			var sb: SpinBox = _j_spins[part][i]
+			sb.set_value_no_signal(snappedf(v[i], 0.1))
+			sb.editable = not ik and not (part.begins_with("clavicle") and i == 2)
+			sb.tooltip_text = why if ik else ""
+	_loading = keep
 
 
 func _target_text(t) -> String:
@@ -1729,10 +2169,21 @@ func _build_ui() -> void:
 					_say("%s: B now %s for every pairing" % [_e()["id"], opts[i]])
 				else:
 					grip_pair[0 if k == "a" else 1] = opts[i]
+					if GripPoses.LIKE_WITH_LIKE:          # (B the same body: GripPoses.pairs)
+						grip_pair[1] = grip_pair[0]
+						(_g_picks["b"] as OptionButton).select(i)
 				_show())
+			if k == "b" and GripPoses.LIKE_WITH_LIKE:
+				ob.disabled = true
+				ob.tooltip_text = "like with like for now: B is A's body (grip_poses.gd LIKE_WITH_LIKE)"
 			gr.add_child(ob)
 			_g_picks[k] = ob
 		gr.add_child(Style.label("median / median edits the base every pairing\nstarts from; any other pairing edits its own layer", 11, Style.INK_SOFT, 600))
+		_button(gr, "Check pairings", func() -> void: _check_pairings())
+		_check_grid = GridContainer.new()
+		_check_grid.add_theme_constant_override("h_separation", 2)
+		_check_grid.add_theme_constant_override("v_separation", 2)
+		gr.add_child(_check_grid)
 		_button(gr, "Export grips for the lab", func() -> void: _grip_export())
 	var snap := CheckBox.new()
 	snap.text = "Snap hands / feet onto bodies"
@@ -1987,6 +2438,11 @@ func _process(delta: float) -> void:
 				PairPoses.save()
 			_load_panel()
 			_titles()
+	_audit_tick -= delta
+	if _audit_tick <= 0.0:
+		_audit_tick = 0.5
+		if _is_grip() and _drag.is_empty() and _save_in <= 0.0 and _audit_stamp() != _audit_for:
+			_refresh_audit()
 	if shot != "":
 		_shot_wait -= delta
 		if _shot_wait <= 0.0:

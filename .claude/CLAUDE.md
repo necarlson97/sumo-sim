@@ -995,7 +995,12 @@ poses.gd pose as `"j"` (its `pelvis` too) plus `"shift"` (the pelvis_shift).
 Poses can lift and bring forward the collarbone (`"clavicle"` / `_l` / `_r`: Vector3(lift, forward, 0)
 degrees, `sumo/girdle.py`'s joints and range; the upper arm's angles are then in its frame, as in the
 physics): `Poses.add_clavicles` puts the pivot into portrait.gd's and posed_wrestler.gd's bodies, and the
-pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls.
+pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls. A reaching hand carries its collarbone
+as the sim's does (posed_wrestler.gd `_girdle`, sumo/girdle.py `solve`: lifted with the arm, then the shoulder moved
+toward a target past the arm's reach, within its range; with the switch `SUMO_GIRDLE_PROT=K` on, also brought forward
+by the hand's direction, forward and across the chest, `girdle.PROT_K`, the viewer reading the ladder's switches.json,
+`--girdle-prot=K` to try another) unless the pose sets that clavicle; `--girdle=0` leaves it to
+compare (before 2026-12-30 the posed hands fell short of what the sim reaches).
 The library's **Pairs** tab (`pair_editor.gd`; `-- --mode=pairs [--kimarite=ID | --scene=stare_down]
 [--pair=W,L] [--refs] [--overlay[=ALPHA]] [--ref=N]`) edits two-wrestler poses together on the dohyo: the kimarite
 museum's finishes and the stare-down. Drag a hand, foot, elbow, knee, the head (bends the trunk: abdomen and chest, half each) or the pelvis, each in the camera's plane; a foot dragged below the clay stands flat on it; any edit pins the pelvis height ("y"), so nothing re-rests on the clay. T (the view's top-right Move / Rotate toggle, `--rotate[=W:head]`) swaps the balls for three rings round the picked one (pelvis: yaw, lean, roll; head: the trunk's twist and bends; a foot: its yaw on the clay, its three axes when free). A kimarite's
@@ -1014,12 +1019,17 @@ opacity, and "Save view" keeps the camera beside it (`<photo>.view.json`), resto
 (docs/grip_rung.md), A against the stone B, B exactly as the sim holds it (posed_wrestler.gd's "frame" spec: each part
 where `scripts\grip_poses.py --build` found it, per eval body and posture, `data/grip_stones.json`; bodies
 `data/grip_bodies.json`), not draggable. Edits go to the pair edits file's "grips": median : median is the base, any
-other pairing its own layer over it; A's "at" is stored as the gap between the bellies' fronts and its "y" as a share of
+other pairing its own layer over it (pairings like with like for now, A and B the same body: `GripPoses.LIKE_WITH_LIKE`); A's "at" is stored as the gap between the bellies' fronts and its "y" as a share of
 its standing pelvis height, so a pose carries to every pairing. Each grip has one B posture, the one that invites it,
 for every pairing (the file's "grip_postures", set by the tab's posture picker;
 `sumo/grip_menu.posture_of` the Python side): the rung draws B in it with jitter, never in another. "Export grips for the lab" (or `--grip-export[=A,..]
 [--grip-only=g,..]`, ~20 s for all) writes `data/grip_poses_solved.json`: per grip and "A:B@posture" A's hands, elbows,
-shoulders, knees, feet, head, chest and pelvis in B's heading frame, for the reach lab.
+shoulders, knees, feet, head, chest and pelvis in B's heading frame, for the reach lab. `scripts\grip_poses.py --check [--grips g,..] [--pairs A:B,..] [--record]` (~1 min) plays every
+exported pose in MuJoCo (A set by its own IK, pelvis propped, held 1 s, grips closing at their spots) and says which
+fail on contacts past the allowances, grips not held or A down ("plush": only a hard part <= 6.5 cm into B's belly;
+docs/grip_rung.md roadmap 1, where the allowances were read off its depth against force). The tab colours what fails:
+a handle coral when a limb it moves is past its allowance, the A body / B body / B posture options dotted green / red
+(checked on hidden figures in the background; `--shot-wait=S` before a still).
 
 The world map, `res://world_map.tscn` (`world_map.gd`, `docs/world_map.md`), is the
 seeded archipelago with each stable's dot and the subway, seen tilted: land

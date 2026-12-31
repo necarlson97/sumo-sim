@@ -11,29 +11,113 @@
 	},
 	"grips": {
 		"belt_any": {
+			"giant:giant": {
+				"W": {
+					"at": [-0.197,0.013],
+					"j": {
+						"abdomen": [1,0,0],
+						"chest": [4,0,0]
+					},
+					"reach": {
+						"hand_l": ["opp","mawashi",-100,0.2,0.045]
+					},
+					"y": 0.693
+				}
+			},
+			"giant:median": {
+				"W": {
+					"reach": {
+						"hand_r": ["opp","mawashi",85,0,0.035]
+					}
+				}
+			},
 			"median:median": {
 				"W": {
 					"at": [-0.046,0.007],
 					"j": {
 						"foot_l": [0,0,0],
 						"foot_r": [0,0,0],
+						"forearm_r": [118,0,0],
 						"shin_l": [-91,0,0],
 						"shin_r": [-76,0,0],
 						"thigh_l": [48,14,7],
-						"thigh_r": [51,18,3]
+						"thigh_r": [51,18,3],
+						"upper_arm_r": [-18,31,-12]
 					},
+					"posed_arms": ["r"],
 					"reach": {
 						"foot_l": ["clay",0.01,0.17],
-						"foot_r": ["clay",-0.04,-0.24]
+						"foot_r": ["clay",-0.04,-0.24],
+						"hand_l": ["opp","mawashi",-101,0.2,0.03],
+						"hand_r": ["opp","mawashi",94,0.16,0.04]
 					},
 					"y": 0.86
+				}
+			},
+			"tall_light:median": {
+				"W": {
+					"j": {
+						"abdomen": [4,0,0],
+						"chest": [11,0,0]
+					},
+					"reach": {
+						"hand_r": ["opp","mawashi",80,0.05,0.05]
+					}
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.053,-0.002],
+					"reach": {
+						"hand_l": ["opp","mawashi",-104,0.19,0.035]
+					},
+					"y": 0.88
+				}
+			},
+			"tiny:median": {
+				"W": {
+					"j": {
+						"abdomen": [5,0,0],
+						"chest": [14,0,0]
+					}
+				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [0.006,0.007],
+					"pole_foot_l": [0.52,-0.77,0.37],
+					"y": 0.866
 				}
 			}
 		},
 		"belt_lift": {
+			"giant:giant": {
+				"W": {
+					"at": [-0.214,0.051],
+					"pole_hand_l": [0.7,-0.3,0.65],
+					"pole_hand_r": [0.94,-0.21,-0.27],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","mawashi",-125,0.48,0.075],
+						"hand_r": ["opp","mawashi",133,0.57,0.065]
+					},
+					"y": 0.613
+				}
+			},
+			"giant:median": {
+				"W": {
+					"at": [-0.067,0.005],
+					"pole_hand_r": [0.95,-0.23,-0.23],
+					"posed_arms": ["r"],
+					"reach": {
+						"hand_r": ["opp","mawashi",148,0.52,0.075]
+					},
+					"y": 0.583
+				}
+			},
 			"median:median": {
 				"W": {
-					"at": [-0.127,0.01],
+					"at": [-0.059,-0.001],
 					"j": {
 						"abdomen": [4,0,0],
 						"chest": [13,0,0],
@@ -44,47 +128,127 @@
 						"thigh_l": [32,5,13],
 						"thigh_r": [29,6,13]
 					},
-					"pole_hand_l": [-0.04,-0.88,0.47],
-					"pole_hand_r": [0.39,-0.91,-0.17],
+					"pole_hand_l": [0.69,-0.54,0.48],
+					"pole_hand_r": [0.69,-0.61,-0.39],
 					"posed_arms": ["l","r"],
 					"reach": {
 						"foot_l": ["clay",-0.02,0.26],
 						"foot_r": ["clay",-0.02,-0.25],
-						"hand_l": ["opp","mawashi",-125,0.33,0.045],
-						"hand_r": ["opp","mawashi",126,0.33,0.05]
+						"hand_l": ["opp","mawashi",-135,0.54,0.085],
+						"hand_r": ["opp","mawashi",138,0.46,0.08]
 					},
-					"y": 0.84
+					"y": 0.734
+				}
+			},
+			"short_heavy:short_heavy": {
+				"W": {
+					"at": [-0.162,-0.004],
+					"pole_hand_l": [0.93,-0.07,0.37],
+					"pole_hand_r": [0.92,-0.12,-0.38],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","mawashi",-133,0.65,0.035],
+						"hand_r": ["opp","mawashi",127,0.53,0.045]
+					},
+					"y": 0.649
+				}
+			},
+			"tall_light:median": {
+				"W": {
+					"at": [-0.018,0.025],
+					"j": {
+						"abdomen": [8,0,0],
+						"chest": [25,1,0]
+					},
+					"pole_foot_l": [0.55,-0.64,0.53],
+					"pole_foot_r": [0.56,-0.64,-0.52],
+					"pole_hand_l": [0.46,-0.72,0.52],
+					"pole_hand_r": [0.38,-0.79,-0.48],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","mawashi",-128,0.44,0.075],
+						"hand_r": ["opp","mawashi",127,0.38,0.065]
+					},
+					"y": 0.656
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.056,0.008],
+					"pole_foot_l": [0.55,-0.68,0.49],
+					"pole_foot_r": [0.59,-0.63,-0.5],
+					"y": 0.75
+				}
+			},
+			"tiny:median": {
+				"W": {
+					"at": [0.017,0.012],
+					"y": 0.712
+				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [0.043,0.014],
+					"pole_foot_l": [0.66,-0.53,0.53],
+					"pole_foot_r": [0.59,-0.58,-0.56],
+					"y": 0.715
 				}
 			}
 		},
 		"hook_chest": {
+			"giant:giant": {
+				"W": {
+					"at": [-0.239,0.011],
+					"j": {
+						"abdomen": [1,-1,0],
+						"chest": [4,-2,0]
+					},
+					"pole_hand_r": [0.83,0.37,-0.41],
+					"posed_arms": ["r"],
+					"reach": {
+						"hand_l": ["opp","chest",-126,-0.19,0.045],
+						"hand_r": ["opp","chest",135,-0.21,0.045]
+					},
+					"y": 0.576
+				}
+			},
 			"giant:median": {
 				"W": {
+					"at": [-0.165,0.011],
 					"j": {
-						"abdomen": [-4,0,0],
-						"chest": [-8,0,0]
-					}
+						"abdomen": [-3,0,0],
+						"chest": [-5,0,0]
+					},
+					"pole_hand_r": [0.93,0.22,-0.28],
+					"posed_arms": ["r"],
+					"reach": {
+						"hand_l": ["opp","chest",-160,0.02,0.025],
+						"hand_r": ["opp","chest",157,-0.21,0.04]
+					},
+					"y": 0.67
 				}
 			},
 			"median:median": {
 				"W": {
-					"at": [-0.184,0.012],
+					"at": [-0.118,0.007],
 					"j": {
-						"abdomen": [2,0,0],
-						"chest": [8,0,0]
+						"abdomen": [5,0,0],
+						"chest": [15,1,0],
+						"forearm_r": [57,0,0],
+						"upper_arm_r": [89,33,-64]
 					},
 					"pole_foot_l": [0.39,-0.8,0.45],
 					"pole_foot_r": [0.35,-0.83,-0.43],
-					"pole_hand_l": [0.94,-0.08,0.34],
-					"pole_hand_r": [0.85,-0.14,-0.51],
+					"pole_hand_l": [0.95,0.14,0.27],
+					"pole_hand_r": [0.86,0,-0.51],
 					"posed_arms": ["l","r"],
 					"reach": {
 						"foot_l": ["clay",-0.14,0.21],
 						"foot_r": ["clay",-0.15,-0.2],
-						"hand_l": ["opp","chest",-158,-0.41,0.055],
-						"hand_r": ["opp","chest",160,-0.27,0.06]
+						"hand_l": ["opp","chest",-166,-0.05,0.055],
+						"hand_r": ["opp","chest",162,-0.13,0.025]
 					},
-					"y": 0.816
+					"y": 0.69
 				}
 			},
 			"median:short_heavy": {
@@ -107,6 +271,29 @@
 					"y": 0.972
 				}
 			},
+			"short_heavy:short_heavy": {
+				"W": {
+					"at": [-0.15,0],
+					"j": {
+						"abdomen": [-1,0,0],
+						"chest": [-7,-1,0]
+					},
+					"pole_hand_l": [0.95,-0.08,0.29],
+					"pole_hand_r": [0.87,0,-0.5],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","chest",-119,-0.05,0.085],
+						"hand_r": ["opp","chest",133,-0.16,0.03]
+					},
+					"y": 0.676
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.043,0.012],
+					"y": 0.749
+				}
+			},
 			"tiny:median": {
 				"W": {
 					"at": [-0.122,0.023],
@@ -116,14 +303,29 @@
 					},
 					"y": 0.824
 				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [0.003,0],
+					"pole_hand_l": [0.95,-0.11,0.29],
+					"pole_hand_r": [0.89,-0.3,-0.34],
+					"posed_arms": ["l","r"],
+					"y": 0.782
+				}
 			}
 		},
 		"hook_head": {
+			"giant:giant": {
+				"W": {
+					"at": [0.286,-0.009],
+					"y": 0.579
+				}
+			},
 			"median:median": {
 				"W": {
-					"at": [0.227,0.023],
+					"at": [0.27,0.018],
 					"pole_hand_l": [0.94,0.06,0.34],
-					"pole_hand_r": [0.95,0.08,-0.3],
+					"pole_hand_r": [0.87,-0.17,-0.46],
 					"posed_arms": ["l","r"],
 					"reach": {
 						"foot_l": ["clay",-0.07,0.22],
@@ -131,38 +333,147 @@
 						"hand_l": ["opp","chest",-170,0.62,0.03],
 						"hand_r": ["opp","head",160,0.11,0.04]
 					},
-					"y": 0.815
+					"y": 0.8
+				}
+			},
+			"short_heavy:short_heavy": {
+				"W": {
+					"at": [0.173,0.024],
+					"pole_hand_l": [0.9,-0.23,0.38],
+					"pole_hand_r": [0.98,-0.2,0.02],
+					"posed_arms": ["l","r"],
+					"y": 0.816
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.546,-0.009],
+					"y": 0.783
+				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [0.332,0.021],
+					"j": {
+						"abdomen": [2,0,0],
+						"chest": [6,0,0]
+					},
+					"y": 0.794
 				}
 			}
 		},
 		"hook_pelvis": {
+			"giant:giant": {
+				"W": {
+					"at": [-0.223,0.049],
+					"j": {
+						"abdomen": [3,0,0],
+						"chest": [6,-2,0],
+						"forearm_r": [32,0,0],
+						"upper_arm_r": [77,29,-50]
+					},
+					"pole_hand_l": [0.83,-0.01,0.56],
+					"pole_hand_r": [0.87,-0.14,-0.47],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","mawashi",-129,0.53,0.05],
+						"hand_r": ["opp","mawashi",137,0.69,0.09]
+					},
+					"y": 0.609
+				}
+			},
 			"median:median": {
 				"W": {
-					"at": [-0.134,0.012],
+					"at": [-0.082,0.004],
 					"j": {
-						"abdomen": [2,0,0],
-						"chest": [6,-1,0],
+						"abdomen": [3,0,0],
+						"chest": [9,-2,0],
 						"foot_r": [0,0,0],
+						"forearm_r": [58,0,0],
 						"shin_r": [-90,0,0],
-						"thigh_r": [47,20,5]
+						"thigh_r": [47,20,5],
+						"upper_arm_r": [46,15,-15]
 					},
 					"pole_foot_l": [0.38,-0.83,0.42],
 					"pole_foot_r": [0.44,-0.75,-0.49],
+					"pole_hand_l": [0.89,-0.3,0.33],
+					"pole_hand_r": [0.9,-0.34,-0.25],
+					"posed_arms": ["l","r"],
 					"reach": {
 						"foot_l": ["clay",-0.02,0.27],
 						"foot_r": ["clay",0.01,-0.29],
-						"hand_l": ["opp","mawashi",-167,0.73,0.05],
-						"hand_r": ["opp","mawashi",163,0.62,0.05]
+						"hand_l": ["opp","mawashi",-158,0.47,0.045],
+						"hand_r": ["opp","mawashi",151,0.26,0.055]
 					},
-					"y": 0.761
+					"y": 0.762
+				}
+			},
+			"short_heavy:short_heavy": {
+				"W": {
+					"at": [-0.176,-0.011],
+					"j": {
+						"abdomen": [1,0,0],
+						"chest": [7,-2,0],
+						"forearm_l": [42,0,0],
+						"upper_arm_l": [101,38,-105]
+					},
+					"pole_foot_l": [0.52,-0.78,0.36],
+					"pole_foot_r": [0.77,-0.49,-0.42],
+					"pole_hand_l": [0.91,-0.18,0.38],
+					"pole_hand_r": [0.92,-0.16,-0.36],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"foot_r": ["clay",0.02,-0.34],
+						"hand_l": ["opp","mawashi",-132,0.5,0.045],
+						"hand_r": ["opp","mawashi",132,0.77,0.075]
+					},
+					"y": 0.652
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.009,0.005],
+					"j": {
+						"abdomen": [4,0,0],
+						"chest": [13,-2,0]
+					},
+					"pole_hand_l": [0.55,-0.17,0.82],
+					"pole_hand_r": [0.64,-0.56,-0.53],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","mawashi",-172,0.45,0.095],
+						"hand_r": ["opp","mawashi",168,0.43,0.08]
+					},
+					"y": 0.765
+				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [0.037,0.006],
+					"pole_hand_l": [0.74,-0.54,0.4],
+					"pole_hand_r": [0.35,-0.58,-0.74],
+					"posed_arms": ["l","r"],
+					"y": 0.752
 				}
 			}
 		},
 		"hug": {
+			"giant:giant": {
+				"W": {
+					"at": [-0.213,0.008],
+					"j": {
+						"abdomen": [1,0,0],
+						"chest": [1,0,0]
+					},
+					"y": 0.671
+				}
+			},
 			"median:median": {
 				"W": {
-					"at": [-0.211,0.023],
+					"at": [-0.095,0.01],
 					"j": {
+						"abdomen": [2,0,0],
+						"chest": [5,0,0],
 						"foot_l": [0,0,0],
 						"foot_r": [0,0,0],
 						"shin_l": [-78,0,0],
@@ -176,7 +487,38 @@
 						"hand_l": ["opp","abdomen",-154,0.02,0.05],
 						"hand_r": ["opp","abdomen",154,0.09,0.04]
 					},
-					"y": 0.869
+					"y": 0.752
+				}
+			},
+			"short_heavy:short_heavy": {
+				"W": {
+					"at": [-0.193,-0.022],
+					"j": {
+						"abdomen": [0,1,0],
+						"chest": [-1,1,0]
+					},
+					"y": 0.668
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [-0.012,0.012],
+					"pole_foot_l": [0.49,-0.73,0.48],
+					"pole_foot_r": [0.57,-0.72,-0.4],
+					"y": 0.762
+				}
+			},
+			"tiny:tiny": {
+				"W": {
+					"at": [-0.01,-0.001],
+					"pole_foot_r": [0.56,-0.72,-0.42],
+					"pole_hand_l": [0.67,-0.65,0.36],
+					"pole_hand_r": [0.57,-0.76,-0.31],
+					"posed_arms": ["l","r"],
+					"reach": {
+						"hand_l": ["opp","abdomen",-160,0.09,0.07]
+					},
+					"y": 0.749
 				}
 			}
 		},
@@ -190,24 +532,40 @@
 					"reach": {
 						"foot_l": ["clay",-0.13,0.19],
 						"foot_r": ["clay",-0.11,-0.26],
-						"hand_l": ["opp","forearm_r",-126,-0.69,0.01],
+						"hand_l": ["opp","forearm_r",-134,-0.56,0.04],
 						"hand_r": ["opp","forearm_r",33,-0.55,0.025]
 					},
 					"y": 0.926
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"at": [0.874,-0.199],
+					"reach": {
+						"hand_l": ["opp","forearm_r",-126,-0.6,0.025]
+					},
+					"y": 0.785
 				}
 			}
 		},
 		"wrists_each": {
 			"median:median": {
 				"W": {
-					"at": [0.304,-0.025],
+					"at": [0.448,-0.048],
 					"reach": {
 						"foot_l": ["clay",-0.02,0.26],
 						"foot_r": ["clay",-0.08,-0.2],
 						"hand_l": ["opp","forearm_r",-63,-0.57,0.025],
 						"hand_r": ["opp","forearm_l",72,-0.59,0.02]
 					},
-					"y": 0.851
+					"y": 0.841
+				}
+			},
+			"tall_light:tall_light": {
+				"W": {
+					"reach": {
+						"hand_r": ["opp","forearm_l",86,-0.72,0.03]
+					}
 				}
 			}
 		}

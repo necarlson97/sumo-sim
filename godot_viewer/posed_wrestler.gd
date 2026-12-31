@@ -50,6 +50,7 @@ var hair                  # body_hair.gd, in the roster's style
 var wraps                 # wraps.gd: the canon ledger's areas now, or `wrap_areas`
 var wrap_areas = null     # set before build(): these wrap areas instead (interview.gd: a bout's)
 var spec := {}
+var clavicle_turn := {}   # "_l" / "_r" -> Vector2(lift, forward) degrees reach() gave the collarbone (_girdle)
 var clear_arms := false   # reach() then swings each arm out of its own body (and the opponent's): clear()
 var _t := 0.0
 var _t0 := 0.0               # this wrestler's offset into the breathing / blinking loop
@@ -192,9 +193,12 @@ func _place_frame(fr: Dictionary) -> void:
 ## Pass 2: bend each reaching limb onto its target. `other`: the opponent.
 func reach(other) -> void:
 	var r: Dictionary = spec.get("reach", {})
+	clavicle_turn.clear()
 	for eff in r:
 		var tgt := target(r[eff], other)
 		var pole: Vector3 = spec.get("pole_" + eff, _default_pole(eff))
+		if eff.begins_with("hand"):
+			_girdle(eff.right(2), tgt)
 		_ik(eff, tgt, global_basis * Vector3(pole.x, pole.y, -pole.z))
 		if eff.begins_with("foot"):
 			var foot: Node3D = parts[eff]
@@ -599,6 +603,98 @@ func surface(kind: String, angle: float, height: float, out: float) -> Vector3:
 
 
 ## Two-bone IK: put the end of chain `eff` at `tgt`, bending toward `pole` (world dir).
+## The collarbone carried toward a reaching hand's target, as the sim's (sumo/girdle.py solve, Wrestler._girdle_for:
+## placed from the hand's target before the arm's IK): lifted RHYTHM of the arm's elevation past RHYTHM_FROM, and past
+## SLACK of the arm's reach the shoulder moved toward the target until the arm is back at SLACK, within its range
+## (Poses.CLAV_*). Without it the posed hand fell short where the sim's reaches (~9 cm forward, 8 up). A pose that sets
+## the side's clavicle itself ("j" "clavicle_l" / "clavicle") keeps it. The protraction rhythm (girdle.py PROT_K,
+## switch SUMO_GIRDLE_PROT) brings the shoulder forward as the arm swings forward and across the chest: its strength
+## the ladder's (runs/ab_queue/switches.json; the environment's wins), `--girdle-prot=K` to try another.
+const G_RHYTHM := 0.15
+const G_RHYTHM_FROM := 0.52
+const G_SLACK := 0.995
+const G_PROT_FROM := 45.0          # deg from straight out sideways
+
+static var _g_off = null
+static var _g_prot = null
+
+static func girdle_prot() -> float:
+	if _g_prot == null:
+		_g_prot = 0.0
+		var v := OS.get_environment("SUMO_GIRDLE_PROT")
+		if v == "":
+			var f := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../runs/ab_queue/switches.json"), FileAccess.READ)
+			if f != null:
+				var d = JSON.parse_string(f.get_as_text())
+				if d is Dictionary:
+					v = str(d.get("SUMO_GIRDLE_PROT", ""))
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--girdle-prot="):
+				v = a.get_slice("=", 1)
+		_g_prot = v.to_float() if v != "" else 0.0
+	return _g_prot
+
+static func _girdle_off() -> bool:          # (`--girdle=0`: the collarbone left as posed, to compare)
+	if _g_off == null:
+		_g_off = OS.get_cmdline_user_args().has("--girdle=0")
+	return _g_off
+
+
+func _girdle(side: String, tgt: Vector3) -> void:
+	var clav: Node3D = parts.get("clavicle" + side)
+	if clav == null or _girdle_off():
+		return
+	var j: Dictionary = spec.get("j", {})
+	if j.has("clavicle" + side) or j.has("clavicle"):
+		return
+	var upper: Node3D = parts["upper_arm" + side]
+	var lower: Node3D = parts["forearm" + side]
+	var reach := lower.position.length() + (geoms["hand" + side][0] as Node3D).position.length()
+	var chest: Node3D = parts["chest"]
+
+	var at := func(v: Vector2) -> Vector3:           # (lift, forward) degrees -> the shoulder, world
+		clav.basis = Poses.clavicle_basis_in({"clavicle" + side: Vector3(v.x, v.y, 0.0)}, "clavicle" + side)
+		return upper.global_position
+	var lo := Vector2(Poses.CLAV_LIFT.x, Poses.CLAV_FWD.x)
+	var hi := Vector2(Poses.CLAV_LIFT.y, Poses.CLAV_FWD.y)
+	var v: Vector3 = tgt - at.call(Vector2.ZERO)
+	var up := acos(clampf(-v.normalized().dot(chest.global_basis.y.normalized()), -1.0, 1.0)) if v.length() > 1e-6 else 0.0
+	var x := Vector2(clampf(rad_to_deg(G_RHYTHM * maxf(up - G_RHYTHM_FROM, 0.0)), lo.x, hi.x), 0.0)
+	var k := girdle_prot()
+	if k > 0.0 and v.length() > 1e-6:
+		var fwd := v.dot(chest.global_basis.x.normalized())
+		var out := v.dot(chest.global_basis.z.normalized() * (-1.0 if side == "_l" else 1.0))
+		var across := atan2(fwd, out)      # 0 straight out, 90 deg ahead, past 90 across the chest
+		x.y = clampf(rad_to_deg(k * maxf(across - deg_to_rad(G_PROT_FROM), 0.0) * Vector2(fwd, out).length() / v.length()), lo.y, hi.y)
+	var sh: Vector3 = at.call(x)
+	v = tgt - sh
+	var short := v.length() - G_SLACK * reach
+	if short > 0.0:
+		var want := sh + v * (short / v.length())
+		var eps := 0.05
+		for _i in 8:                     # Gauss-Newton on the two angles (degrees), clamped to their range
+			var f: Vector3 = at.call(x)
+			var r := want - f
+			var ja: Vector3 = (at.call(x + Vector2(eps, 0)) - at.call(x - Vector2(eps, 0))) / (2.0 * eps)
+			var jb: Vector3 = (at.call(x + Vector2(0, eps)) - at.call(x - Vector2(0, eps))) / (2.0 * eps)
+			var a11 := ja.dot(ja) + 1e-9
+			var a12 := ja.dot(jb)
+			var a22 := jb.dot(jb) + 1e-9
+			var b1 := ja.dot(r)
+			var b2 := jb.dot(r)
+			var det := a11 * a22 - a12 * a12
+			if absf(det) < 1e-12:
+				break
+			var dx := Vector2((a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det)
+			var nx := Vector2(clampf(x.x + dx.x, lo.x, hi.x), clampf(x.y + dx.y, lo.y, hi.y))
+			var moved := (nx - x).length()
+			x = nx
+			if moved < 1e-3:
+				break
+	at.call(x)
+	clavicle_turn[side] = x
+
+
 func _ik(eff: String, tgt: Vector3, pole: Vector3) -> void:
 	var c: Array = CHAINS[eff]
 	var upper: Node3D = parts[c[0]]

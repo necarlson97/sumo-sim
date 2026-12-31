@@ -231,23 +231,92 @@ the pairings that look wrong. The export (`data/grip_poses_solved.json`) gives t
 
 The reach lab stays as the physics check: does that pose, reached, hold and carry a balanced pull.
 
-## Order of work
+## Roadmap (the user, 2026-12-30)
 
-1. **Move the shared pieces out of the lab:** the stone B (posture, brace, anchor), the grip help (paths, grip close,
-   lean, test pull) and the balanced pull. They go into `stages/grip.py` and `grip_menu.py`. reach_lab then plays the
-   stage's own help, so the lab and the rung can't drift apart.
-2. **The `grip` block and layout `v18_grip`.** Checks: `check_layouts.py`, `check_mirror.py --stage grip`, and
-   `snapshot_check.py --cases grip`.
-3. **The stage:** types, starts, regrip starts, pay, win, help and labels. Goldens for its types (`golden.py --update
-   -k grip`). `help_check.py` audit and `gap`.
-4. **Probes before the ladder.**
-   - Helped episodes win on every grip (`gap`).
-   - Today's policy, unhelped, as the baseline.
-   - Replays of each type for the user's eye.
-5. **Into the ladder.** The ladder must be relaunched, because the rung list and the layout change. Wait for the open
-   trials' verdicts first (pull_place, pull_posture, wrap_grip): they are judged on drills_advanced chunks, and a
-   detour would stall them.
-6. **Second pass:** hook_pelvis (reaching round B's hips to the belt's rear), and hook_chest against the lean.
+1. **Check the posed grips.** A pose that can't happen in the sim teaches the help to aim somewhere unreachable.
+   - Overlap: some press of soft parts into soft parts is right (bellies and chests squash: docs/soft_belly.md), but
+     no hard segment may cut through another (a forearm through a thigh, a knee into the other's belly, an arm
+     through one's own trunk). Per grip x pairing, the worst overlap of each pair of parts, judged against what the
+     parts' softness allows; the tab marks the pairings that fail and says which parts. A's own body and A against B.
+   - Reach: each posed hand on its target (the IK didn't fall short), the feet on the clay.
+   - Then the physics (built 2026-12-30: `scripts\grip_poses.py --check [--grips g,..] [--pairs A:B,..] [--record]`,
+     ~1 min for all 200, `runs/grip_poses/physics_check.json`, replays in `runs/grip_poses/physics/<grip>/` for the
+     replay grid): each exported pose set in MuJoCo by A's own IK (B settled 0.6 s into the grip's posture first, as
+     on the stone frames), held 1 s on its targets with A's pelvis propped (held on fixed targets without its policy A
+     sags: the prop carries ~half its weight), grips closing at their posed spots. OK: no contact past the viewer's
+     allowances, every asked hand holding its posed part, A up; "plush": failing only on a hard part <= 6.5 cm into a
+     belly or chest (a squeeze; median ~450 N). Whether the hold carries a balanced pull is the rung's own measure,
+     not this check's.
+     First run (2026-12-30, the poses as they stood while the user re-posed; elbows by their swivel, below): ok +
+     plush of 25: belt_any 23 + 2, wrists_each 21 + 0, hook_head 17 + 1, wrist_two 16 + 2, hug 11 + 5, belt_lift
+     10 + 8, hook_chest 10 + 1, hook_pelvis 6 + 2. The sim's IK aims hands, feet and head only: left alone it hung the
+     elbows 5-33 cm off the posed ones (the arm through B where the pose went round), so each elbow's swivel
+     (A_SWIVEL, what the help will drive) is searched to put it where posed (2-5 cm now, a few still 9-26). Knees still
+     miss 4-18 cm (the hooks' deepest).
+     What the physics says of the allowances (every contact's depth against its force over the hold's second half):
+     depth is force here (each part's solref / solimp), so an allowance is a force budget. Hard into hard: ~180 N
+     under 1 cm, ~380 N at 1-2, ~2 kN at 3-4 (ALLOW_HARD 1.5 cm ~ 300-400 N). A hard part into the other's belly or
+     chest: ~200 N at 3-4 cm, ~290 at 4-5, ~420 at 5-6.5, then 1.1-1.7 kN past 6.5 (the tissue bottoming out), so
+     ALLOW_HALF's 4 cm is strict there. Into one's own belly it is stiffer (the arm presses the trunk it hangs from):
+     ~490 N at 4-5 cm, ~800 at 5-6. Belly into belly: ~400 N at 4-5, ~800 at 5-6.5, ~1 kN at 6.5-8, ~1.5 kN at 8-12
+     (ALLOW_SOFT's 8 cm ~ 1 kN, as docs/soft_belly.md's 6.1 cm at 1 kN). Hands: on a hard part never past 2 cm held
+     (a hand posed 3-10 cm into the belt is pushed to its surface, pressing 400-580 N), on a belly up to 5 cm at ~200 N.
+     So (2026-12-30) the allowances, in both checks: a hard part or a hand into the other's belly or chest 6 cm (was 4),
+     into one's own 4 cm, a hand into a hard part 3 cm (was the hand's radius + 1 cm, ~6.6), soft into soft 8 cm and
+     hard into hard 1.5 cm kept. With them and the elbows' swivel: ok of 25: belt_any 23, wrists_each 21, hook_head
+     18, belt_lift 17, wrist_two 16, hug 15, hook_chest 11, hook_pelvis 8.
+     In the Pairs tab a handle turns coral when a limb it moves is past its allowance (an arm's: elbow and hand;
+     a leg's: knee and foot; the chest and head: the head; the belly and belt: the pelvis), and the A body / B body / B posture pickers dot
+     each option green or red (that option's pose checked on hidden figures, one a frame, cached by the grip's edits;
+     tooltip: what), the button red when the pose shown fails.
+     The posed hands didn't use the collarbone (the viewer's reach was a two-bone solve from the shoulder at rest,
+     where the sim carries the shoulder toward a far target first): now they do (`_girdle`), and the pairings with a
+     hand short of its target went 24 -> 10 of 200, the worst miss 26 -> 16 cm (hook_chest, hook_pelvis: past even
+     the girdle's reach, A must stand closer).
+     A protraction rhythm by the hand's direction (`SUMO_GIRDLE_PROT=K`, girdle.py `PROT_K`; off, no trial yet) brings
+     the shoulder forward as the arm swings forward and across the chest, so a hug's or a hook's forearms could clear
+     B's back without a value of the policy's own: K 0.22 moves it 3.4 cm on a level reach straight ahead, 5 at the
+     midline, 7 across, nothing hanging. The pose lab follows the same rule (switches.json, `--girdle-prot=K`), the
+     export carries each pose's collarbones, and the check compares them with the sim's: within 0.6 deg on average
+     (p95 1.2; the max 8 where the trunks differ). Measured on the poses of 2026-12-30 (K 0 -> 0.22): ok 130 -> 132 of
+     200, the arms' depth into B much the same (hook_chest 3.5 cm mean, 12 max; hook_pelvis 3.5 -> 3.0, 7.6 -> 7.1;
+     hug 2.0 -> 2.1). 4-5 cm of shoulder is small beside arms posed 10-20 cm inside B's belly: those are the poses',
+     to be re-posed with the rhythm on (`--girdle-prot=0.22`) to see whether it then suffices.
+     Belly into belly grows with the pair's weight (`SOFT_HEAVY`, both sides: 8 cm up to a mean of 150 kg, 11 cm from
+     225 kg): the live policy's carry episodes (24, random bodies, 2026-12-31) pressed bellies to a typical 3-6 cm and
+     6-8 cm at the most at ~120-160 kg, 8-10 cm at ~190, 10-11 cm with A 230-277 kg against 150-175 kg, at 1-3.5 kN;
+     never past 11.3 cm. Posed deeper, the sim pushes the pair apart to that.
+     **Like with like for now** (2026-12-31, `grip_poses.gd LIKE_WITH_LIKE`): posing every body against every other (25
+     pairings a grip) proved too much, so a grip is posed, checked and exported for A and B the same body (5); the B
+     picker follows A, `grip_poses.py --check` defaults to A:A. The rung then draws B as A's body while it learns from
+     these poses. First check on them (with the scaled belly allowance): belt_any 5/5, wrists_each 5/5, hug 4,
+     hook_head 3, wrist_two 3, belt_lift 2, hook_chest 2, hook_pelvis 1 of 5.
+     And the sim keeps no posed overlap: parts are pushed apart to where the force balances (hard into hard placed
+     10+ cm in ends 0.3 cm in): what fails is a part thrown out on the wrong side, or a grip off its part.
+     The stone frames were wrong until then: `--build` had sized A, not B, so every B was the 1.80 m 130 kg default
+     body drawn at its part positions (fixed; stones rebuilt).
+2. **Build the grip rung** (`stages/grip.py`), an official rung. What it must teach, each its own start or pay:
+   - **closing in** to grip range from apart (the `grip_apart` dial: from the grip's own gap out to a few steps),
+     facing and balanced, before the hands go: a potential on the distance to the pose's stance;
+   - **getting the grip**: the hands along the path to the posed spots and closing there (route potential, on-grip);
+   - **letting go and moving it** when a hand holds the wrong place (`regrip` starts: a wrong hold to start, pay for
+     letting go of it once, and for the right place after);
+   - **using it**: a balanced pull along B's facing against the grip's calibration, peaks included;
+   - with the posed poses as the help's targets (A's stance, lean, sink, hands and elbows), imitated, faded by the
+     hand-hold dial, DAgger labels on unhelped steps.
+   Pieces: the shared stone B, help and balanced pull moved out of the lab into the stage (the lab then plays the
+   stage's help, so they can't drift); the `grip` cue block (layout `v18_grip`, mirror map, snapshot); pay, win,
+   gate; goldens; `help_check.py` audit and gap; probes (helped wins on every grip, today's policy unhelped, replays).
+3. **Start the training detour**: the rung before drills_advanced, climbed from today's policy, drills_advanced and the
+   lower stages rehearsed, then back to drills_advanced (as the carry detour did). The ladder is relaunched (new rung
+   and layout).
+4. **Save the trial queue for after.** Trials are judged on drills_advanced chunks, so none runs during the detour: the
+   open one finishes or is set aside to restart its window after, the queued ones (trunk_brace, pull_place,
+   pull_posture, ...) wait, and the runner starts them again when the ladder is back on drills_advanced.
+5. **Use the grips in carry and drills_advanced early**, not after the rung is passed: the grip menu's paths and posed
+   targets as the arm help for drills_advanced's pull / pull_still and carry's belt lift (its `belt_lift` grip), the
+   cue block filled where a stage implies a grip, the posed hands as their imitation labels. Wired in behind switches as
+   trials, so each is judged as soon as the detour returns.
 
 ## The user's answers (2026-12-30)
 
@@ -257,4 +326,5 @@ The reach lab stays as the physics check: does that pose, reached, hold and carr
    far off; that is what `SUMO_WRAP_GRIP` is for. The lab ran with it on (switches.json fills it), and wrists still
    carry a fifth of a belt hold. So the hold isn't the limit; the pull's direction is, along with A falling and the
    stone's arm giving. This is to look into before calibrating.
-4. **Timing:** build after the open trials' verdicts.
+4. **Timing:** build after the open trials' verdicts. Revised the same day: build now; only the detour waits on the
+   queue (roadmap step 4).

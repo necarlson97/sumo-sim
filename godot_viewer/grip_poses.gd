@@ -85,6 +85,21 @@ static func body_ids() -> Array:
 	return ["median", "giant", "tiny", "tall_light", "short_heavy"].filter(func(k): return bodies.has(k))
 
 
+## Like with like for now (2026-12-31): A and B the same body, 5 pairings a grip rather than 25 (posing every body
+## against every other proved too much); median : median is still the base the others are layered on.
+const LIKE_WITH_LIKE := true
+
+
+## The pairings a grip is posed, checked and exported for: [[A, B], ..].
+static func pairs() -> Array:
+	var out: Array = []
+	for a in body_ids():
+		for b in body_ids():
+			if a == b or not LIKE_WITH_LIKE:
+				out.append([a, b])
+	return out
+
+
 static func key(a: String, b: String) -> String:
 	return a + ":" + b
 
@@ -162,6 +177,11 @@ static func pose(grip: String, a: String, b: String) -> Dictionary:
 	var posture := posture_of(grip)
 	var p := rel_pose(grip, key(a, b))
 	p["W"] = to_abs((p["W"] as Dictionary).duplicate(true), a, b)
+	# (no collarbone of the pose's own: the policy has none to set, the hand's reach carries it as the sim's does,
+	# posed_wrestler.gd _girdle; a value stored before the shoulder ball went would hold it still)
+	var j: Dictionary = (p["W"] as Dictionary).get("j", {})
+	for k in ["clavicle", "clavicle_l", "clavicle_r"]:
+		j.erase(k)
 	var fr: Dictionary = stones[b].get(posture, stones[b].values()[0])
 	p["L"] = {"at": Vector2.ZERO, "yaw": 180.0, "frame": fr}
 	p["first"] = "L"

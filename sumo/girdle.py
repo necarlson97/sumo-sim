@@ -21,11 +21,14 @@ the arm's length from there; a person's shoulder blade slides ~8-10 cm forward r
   SLACK, as far as the limits allow. Wrestler.plan solves it before the arm's IK, which
   then runs as before from the moved shoulder; set_action's reach clamp measures from
   the shoulder solve() gives the asked target.
+- `SUMO_GIRDLE_PROT` (off unless set) adds a protraction rhythm by the hand target's direction (`PROT_K`),
+  so an arm swung forward or across the chest carries its shoulder forward before it runs short.
 - A body tune with `BodyTune.girdle` off holds it at 0.
 """
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 
@@ -43,6 +46,12 @@ PEAK = 80.0            # N m x strength_scale: serratus / trapezius about the co
 RHYTHM = 0.15          # collarbone elevation per rad of the arm's elevation (~4 cm with the arm level) ...
 RHYTHM_FROM = 0.52     # ... past this (rad from hanging down)
 SLACK = 0.995          # the arm's share of its reach past which the girdle carries the shoulder on (a hanging arm: ~0.99)
+# The protraction rhythm (switch SUMO_GIRDLE_PROT=K, 0 / unset off: trial pending): the shoulder blade slides forward
+# as the arm swings forward and across the body, whatever the reach, as a person's does (a hug's or a hook's forearms
+# then clear the other's back). prot = K x (the arm's horizontal angle from straight out past PROT_FROM) x the share of
+# the arm that is horizontal; K 0.22 gives the full 0.40 rad at 150 deg (well across the chest).
+PROT_K = float(os.environ.get("SUMO_GIRDLE_PROT", "") or 0.0)
+PROT_FROM = math.radians(45.0)   # rad from straight out sideways (90 deg: straight ahead)
 
 
 def sc_point(k: float, side: float) -> np.ndarray:
@@ -59,16 +68,23 @@ def _rot(c: np.ndarray, elev: float, prot: float) -> np.ndarray:
 
 def solve(target: np.ndarray, sc: np.ndarray, clav: np.ndarray, reach: float,
           lo=(RANGE["girdle_elev"][0], RANGE["girdle_prot"][0]),
-          hi=(RANGE["girdle_elev"][1], RANGE["girdle_prot"][1])) -> tuple[float, float, np.ndarray]:
+          hi=(RANGE["girdle_elev"][1], RANGE["girdle_prot"][1]),
+          prot_k: float | None = None) -> tuple[float, float, np.ndarray]:
     """(elev, prot, shoulder) for a hand `target`, all in the chest's frame mirrored to the
     left side (y >= 0 out): `sc` the sternoclavicular point, `clav` the shoulder joint's
-    offset from it at 0, `reach` the arm's (shoulder to hand, straight)."""
+    offset from it at 0, `reach` the arm's (shoulder to hand, straight). `prot_k` the
+    protraction rhythm's (None: PROT_K)."""
     s0 = sc + clav
     v = target - s0
     n = float(np.linalg.norm(v))
     up = math.acos(max(-1.0, min(1.0, -v[2] / n))) if n > 1e-9 else 0.0     # the arm's elevation from down
     elev = min(max(RHYTHM * max(up - RHYTHM_FROM, 0.0), lo[0]), hi[0])
     prot = 0.0
+    k = PROT_K if prot_k is None else prot_k
+    if k > 0.0 and n > 1e-9:
+        flat = math.hypot(v[0], v[1])
+        across = math.atan2(v[0], v[1])          # 0 straight out, 90 deg ahead, past 90 across the chest
+        prot = min(max(k * max(across - PROT_FROM, 0.0) * flat / n, lo[1]), hi[1])
     s = sc + _rot(clav, elev, prot)
     v = target - s
     n = float(np.linalg.norm(v))
