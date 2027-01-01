@@ -1001,7 +1001,7 @@ toward a target past the arm's reach, within its range; and brought forward by t
 across the chest, `girdle.PROT_K` 0.4 (posed_wrestler.gd `G_PROT_K`, baked 2026-12-31; `--girdle-prot=K` to try
 another)) unless the pose sets that clavicle; `--girdle=0` leaves it to
 compare (before 2026-12-30 the posed hands fell short of what the sim reaches). A foot reaching the clay is held to
-the sim's ankle range (`_ankle_stop`, config.py `ankle_flex` -0.80 .. 0.70 rad; the trial ankle_dorsi's `$SUMO_ANKLE_DORSI` raises the stop, read from switches.json there too): a flat foot under a shin leaning past
+the sim's ankle range (`_ankle_stop`, body_tune.HUMAN.ranges `ankle_flex` -0.80 .. 0.82 rad, 47 deg since trial ankle_dorsi): a flat foot under a shin leaning past
 the stop is turned back to it, heel up, as the sim's is, and the Pairs tab flags it when its toes sink over 1 cm into the
 clay (`ANKLE_SINK_TOL`; the sink is how much higher the sim would stand that body).
 The library's **Pairs** tab (`pair_editor.gd`; `-- --mode=pairs [--kimarite=ID | --scene=stare_down]

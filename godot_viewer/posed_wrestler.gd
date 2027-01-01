@@ -195,19 +195,7 @@ func _place_frame(fr: Dictionary) -> void:
 ## sim's foot stops there, heel up, toes into the clay, and set_pose rests the body on them, so all of it stands
 ## higher. Here the foot is turned back to the stop about the ankle, and `ankle_over[foot]` says by how much
 ## (degrees past) and how far its toes sink under the clay (m: how much higher the sim would stand this body).
-## The ladder's $SUMO_ANKLE_DORSI (runs/ab_queue/switches.json, rad; trial ankle_dorsi) moves the upper stop, as
-## sumo/body_tune.py's HUMAN.ranges does for the sim.
-static var ANKLE_FLEX := _ankle_flex()
-
-
-static func _ankle_flex() -> Vector2:
-	var hi := 40.11
-	var f := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../runs/ab_queue/switches.json"), FileAccess.READ)
-	if f:
-		var sw = JSON.parse_string(f.get_as_text())
-		if sw is Dictionary and str(sw.get("SUMO_ANKLE_DORSI", "")) != "":
-			hi = rad_to_deg(float(sw["SUMO_ANKLE_DORSI"]))
-	return Vector2(-45.84, hi)
+const ANKLE_FLEX := Vector2(-45.84, 46.98)   # (body_tune.HUMAN.ranges: 0.82 rad since trial ankle_dorsi, baked 2027-01-01)
 var ankle_over := {}
 
 

@@ -312,7 +312,7 @@ checked against a source here):
 
 | motion | ours | human | notes |
 |---|---|---|---|
-| dorsiflexion | 40 deg (0.70 rad); 47 (0.82) under trial ankle_dorsi | ~40 healthy, 45-50 athletes (weight-bearing lunge test) | the pose lab's grips ask 41-67 for 23 of 40 poses (docs/grip_rung.md) |
+| dorsiflexion | 47 deg (0.82 rad; was 40, 0.70, until trial ankle_dorsi baked 2027-01-01: pooled 81 gained vs 72 lost, p 0.52) | ~40 healthy, 45-50 athletes (weight-bearing lunge test) | the pose lab's grips ask 41-67 for 23 of 40 poses (docs/grip_rung.md) |
 | plantarflexion | 46 (0.80) | 40-55 (50 textbook) | fine |
 | inversion | 23 (0.40); 35 (0.61) behind `$SUMO_ANKLE_INV` (trial ankle_inv, planned) | 30-35 | the policy's deep squat sits on the 23 stop (below) |
 | eversion | 23 (0.40) | 15-20 | kept: the missing midfoot's roll onto the foot's inner edge stands in for it |

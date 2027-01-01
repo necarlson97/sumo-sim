@@ -93,14 +93,13 @@ HUMAN = BodyTune(
     arm_reseed=True,
     trunk_servo=(2.0, 1.6),
     ranges={"neck_flex": (-1.40, 0.90),
-            # $SUMO_ANKLE_DORSI (rad; trial ankle_dorsi, 2026-12-31): the ankle's dorsiflexion stop, config.py's 0.70
-            # (40 deg, about the healthy adult mean in the weight-bearing lunge test) raised toward an athlete's
-            # ~45-50 deg. 23 of the 40 posed grips ask a flat foot for more than 40 deg (shins leaning 41-67 deg), so
-            # the sim lifts the heel and stands the body up to 11 cm higher (docs/grip_rung.md "The check after the
-            # bake"); 47 deg clears the shallower ones. Past ~50 a person comes up on the balls of the feet, which the
-            # box sole can't do (a toe segment, not more range).
-            **({"ankle_flex": (-0.80, float(os.environ["SUMO_ANKLE_DORSI"]))}
-               if os.environ.get("SUMO_ANKLE_DORSI") else {}),
+            # the ankle's dorsiflexion stop: config.py's 0.70 (40 deg, about the healthy adult mean in the weight-bearing
+            # lunge test) raised to an athlete's 0.82 (47 deg; athletes ~45-50). 23 of the 40 posed grips asked a flat
+            # foot for more than 40 deg (shins leaning 41-67 deg), so the sim lifted the heel and stood the body up to
+            # 11 cm higher (docs/grip_rung.md). Trial ankle_dorsi, baked 2027-01-01: after 2 chunks against the
+            # rollback point pooled 81 gained vs 72 lost (p 0.52), drills_advanced 30 / 27 (docs/body_pipeline.md
+            # "The ankle's range"). Past ~50 a person comes up on the balls of the feet, which the box sole can't do.
+            "ankle_flex": (-0.80, 0.82),
             # $SUMO_ANKLE_INV (rad; trial ankle_inv, planned 2026-12-31): the ankle's inversion stop (the sole turned
             # in: ankle_inv's low end, mirrored, positive being eversion), config.py's 0.40 (23 deg) opened toward the
             # human ~30-35 deg; eversion keeps its 23 (human ~15-20, and the missing midfoot's roll onto the foot's
