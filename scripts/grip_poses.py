@@ -21,7 +21,8 @@ posture, A's posed hands, elbows, feet, head and pelvis in B's heading frame, fo
 Each exported pose played in MuJoCo: B the stone in the grip's posture (reach_lab._stone), A in the pairing's body,
 its joints set by its own IK to the posed hands, feet and head (pelvis at the posed spot, leaning as posed; the
 export's ankle and neck points moved to the sim's sole and head sites), then held `--hold` s on those targets (full
-effort, re-aimed through the gait's offsets), grips closing within GRIP_NEAR of their posed spot on their posed part,
+effort, re-aimed through the gait's offsets), a hand posed on B asking to grip from the first step (as the policy
+would; a grip latched onto another part than its posed one let go and counted),
 A's pelvis propped in place and turn by a capped spring (`_prop`: held on fixed targets without its policy A sags;
 the prop's force is reported as a share of A's weight, ~0.5 typical). Per pose: the
 contacts past the viewer check's allowances (soft into soft 8 cm, a hard part or hand into the other's belly 6 cm, into
@@ -127,9 +128,17 @@ SOFT = ("abdomen", "chest")
 ALLOW_SOFT, ALLOW_HALF, ALLOW_OWN, ALLOW_HAND, ALLOW_HARD = 0.08, 0.06, 0.04, 0.03, 0.015      # m
 SOFT_HEAVY = (150.0, 225.0, 0.11)   # soft into soft grows with the pair's mean kg from 150 to 225, to 0.11 m (carry
                                     # episodes, 2026-12-31: bellies at 6-8 cm ~150 kg, 10-11 cm at 230-277 kg)
-REACH_TOL = 0.03          # m an effector may miss its posed point
-GRIP_NEAR = 0.08          # m: a hand's grip closes this near its posed spot (the hand sits on the surface, its
-                          # posed centre a little inside)
+REACH_TOL = 0.03          # m an effector may miss its posed point (judged at placement: the IK's reach)
+HOLD_EFFORT = 0.6         # the hold's effort, every limb: the wrestler's standing default (Wrestler.effort at reset).
+                          # (Held at full effort until 2026-12-31 the arms hauled A in on the stone, toward targets a
+                          # little inside B's surface, and lifted A's feet: a pull the check isn't for. How hard to
+                          # pull is the rung's to learn.)
+FOOT_UP_S = 0.25          # s a foot off the clay, unbroken: recorded ("foot_up"), not judged. A held on fixed targets
+                          # without its policy can't stand in a crouch: the prop carries 60-90 % of its weight and at
+                          # ~0.8 s the legs kick out under B (2026-12-31; pinning the pelvis instead was worse: a rigid
+                          # A can't give where it presses into B, its hands slid 20-40 cm). So the hold is short
+                          # (HOLD_S), long enough for the grips to latch and the contacts to settle.
+HOLD_S = 0.4              # s
 PLUSH = 0.065             # m: a hard part this deep in a belly or chest is a squeeze (the belly gives 6.1 cm at 1 kN
                           # belly to belly, docs/soft_belly.md): a pose failing on such contacts alone is "plush"
 CHECK_OUT = os.path.join(ROOT, "runs", "grip_poses", "physics_check.json")
@@ -160,6 +169,42 @@ def _pair_allow(pa, pb, own=False, soft=ALLOW_SOFT):
     if sa or sb:
         return ALLOW_OWN if own else ALLOW_HALF
     return ALLOW_HAND if "hand" in (ka, kb) else ALLOW_HARD
+
+
+def _lean(env):
+    """m A's centre of mass ahead of its feet's midpoint, along A's facing: how far the pose leans on B."""
+    m, d, A = env.model, env.data, env.me
+    _, Rh, _ = A.heading(d)
+    mid = 0.5 * (d.site_xpos[A.site["foot_l"]] + d.site_xpos[A.site["foot_r"]])
+    return float((d.subtree_com[A.b["pelvis"]] - mid)[:2] @ Rh[:2, 0])
+
+
+def _feet_load(env):
+    """The share of A's weight its feet put on the ground."""
+    import mujoco
+    m, d, A = env.model, env.data, env.me
+    feet = {m.geom(A.p + "foot_l").id, m.geom(A.p + "foot_r").id}
+    f6, tot = np.zeros(6), 0.0
+    for i in range(d.ncon):
+        c = d.contact[i]
+        g1, g2 = int(c.geom1), int(c.geom2)
+        if (g1 in feet and m.geom_bodyid[g2] == 0) or (g2 in feet and m.geom_bodyid[g1] == 0):
+            mujoco.mj_contactForce(m, d, i, f6)
+            tot += abs(float(f6[0]))
+    return tot / (A.body.mass * 9.81)
+
+
+def _feet_on_clay(env):
+    """[left, right]: each of A's feet touching the ground (any contact of a foot geom with the world body)."""
+    m, d, A = env.model, env.data, env.me
+    feet = {m.geom(A.p + "foot_l").id: 0, m.geom(A.p + "foot_r").id: 1}
+    on = [False, False]
+    for i in range(d.ncon):
+        c = d.contact[i]
+        for g, o in ((int(c.geom1), int(c.geom2)), (int(c.geom2), int(c.geom1))):
+            if g in feet and m.geom_bodyid[o] == 0:
+                on[feet[g]] = True
+    return on
 
 
 def _contacts(env):
@@ -363,6 +408,8 @@ def _check_pairing(job):
                         for i, s_ in enumerate("lr")}, "viewer": entry.get("clavicle", {})}
         x0, q0 = d.xpos[A.b["pelvis"]].copy(), d.xquat[A.b["pelvis"]].copy()
         props = []
+        lean = _lean(env)
+        feet_load = []
         stone = st.perturb
 
         def perturb(env_, dt, stone=stone):
@@ -378,17 +425,26 @@ def _check_pairing(job):
         env._lab_a_at = None
         b0 = d.xipos[B.b["pelvis"]][:2].copy()
         worst, a_down = {}, None
+        up_run, foot_up = [0.0, 0.0], [None, None]
+        wrong, dropped, first, was = [0, 0], [0, 0], [None, None], [False, False]
         t0 = env.t
         while env.t < t0 + hold - 1e-9:
             aim()                    # (re-aimed through the gait's offsets as they move)
-            a[A_EFFORT] = 1.0
-            for h in range(2):          # (a grip closes near its posed spot, on its posed part; let go of any other)
-                g = A.grips[h]
+            a[A_EFFORT] = 2.0 * HOLD_EFFORT - 1.0
+            for h in range(2):          # (a hand posed on B asks to grip all along, as the policy would; a grip that
+                g = A.grips[h]          # latched onto another part than its posed one is let go, and counted)
                 if g.active and g.body != want[h]:
                     g.reset()
-                near = np.linalg.norm(d.site_xpos[A.site[EFFS[h]]] - tw[h]) < GRIP_NEAR
-                a[A_GRIP.start + h] = 1.0 if on_b[h] and (near or g.active) else -1.0
+                    wrong[h] += 1
+                a[A_GRIP.start + h] = 1.0 if on_b[h] else -1.0
             env.step(a)
+            for h in range(2):
+                g = A.grips[h]
+                if was[h] and not g.active:
+                    dropped[h] += 1
+                if g.active and first[h] is None:
+                    first[h] = round(env.t - t0, 2)
+                was[h] = bool(g.active)
             if env.t >= t0 + 0.5 * hold:
                 for k, v in _contacts(env).items():
                     w = worst.setdefault(k, [0.0, v[1], 0.0, 0])
@@ -397,6 +453,12 @@ def _check_pairing(job):
                     w[3] += 1
             if a_down is None and rl._down(env, 0):
                 a_down = round(env.t - t0, 2)
+            on = _feet_on_clay(env)
+            feet_load.append(_feet_load(env))
+            for k in range(2):
+                up_run[k] = 0.0 if on[k] else up_run[k] + env.dt
+                if up_run[k] >= FOOT_UP_S and foot_up[k] is None:
+                    foot_up[k] = round(env.t - t0, 2)
         miss = {e: round(float(np.linalg.norm(d.site_xpos[A.site[e]] - tw[i])), 3) for i, e in enumerate(EFFS)}
         grips_on = [bool(g.active and g.body in B.body_ids) for g in A.grips[:2]]
         grip_on_part = [_part(m, g.body) if g.active and g.body in B.body_ids else None for g in A.grips[:2]]
@@ -414,11 +476,17 @@ def _check_pairing(job):
         r = {"pair": key, "contacts_start": every({k: v + [1] for k, v in start.items()}, False),
              "contacts_held": every(worst, True), "start": over({k: v + [1] for k, v in start.items()}, False), "held": over(worst, True),
              "miss_start": miss0, "miss_held": miss, "grips": grips_on, "grip_on": grip_on_part,
-             "grips_asked": on_b, "prop": round(float(np.mean([p[0] for p in props])), 3),
-             "prop_turn": round(float(np.mean([p[1] for p in props])), 3), "a_down": a_down,
-             "b_moved": round(float(np.linalg.norm(d.xipos[B.b["pelvis"]][:2] - b0)), 3), "clavicle": clav}
-        r["ok"] = not r["held"] and all(g or not w for g, w in zip(grips_on, on_b)) and a_down is None
-        r["plush"] = (not r["ok"] and all(g or not w for g, w in zip(grips_on, on_b)) and a_down is None
+             "grips_asked": on_b, "legs": round(float(np.mean(feet_load)), 3), "lean": round(lean, 3),
+             "prop": round(float(np.mean([p[0] for p in props])), 3),
+             "a_down": a_down,
+             "b_moved": round(float(np.linalg.norm(d.xipos[B.b["pelvis"]][:2] - b0)), 3), "clavicle": clav,
+             "foot_up": foot_up, "grip_first": first, "grip_dropped": dropped, "grip_wrong": wrong,
+             "reach_short": [e for e in ("hand_l", "hand_r") if miss0[e] > REACH_TOL]}
+        stands = a_down is None     # (a foot coming up is recorded, not judged: standing is the policy's job)
+        r["ok"] = (not r["held"] and all(g or not w for g, w in zip(grips_on, on_b)) and stands
+                   and not r["reach_short"])
+        r["plush"] = (not r["ok"] and all(g or not w for g, w in zip(grips_on, on_b)) and stands
+                      and not r["reach_short"]
                       and all(x["who"] == "B" and ((x["a"] in SOFT) != (x["b"] in SOFT)) and x["depth"] <= PLUSH
                           for x in r["held"]))
         out[grip] = r
@@ -428,7 +496,7 @@ def _check_pairing(job):
             os.makedirs(dirp, exist_ok=True)
             note = (f"{grip} {key}: {'OK' if r['ok'] else 'FAIL'}; held over: "
                     + (", ".join(f"{x['a']}>{x['b']} {100 * x['depth']:.0f}cm" for x in r["held"][:3]) or "none")
-                    + f"; prop {r['prop']:.2f} Mg; grips {grips_on}")
+                    + f"; legs carry {r['legs']:.2f} Mg, lean {100 * r['lean']:.0f} cm; grips {grips_on}")
             export_replay(env, env.frames, os.path.join(dirp, f"{a_name}_{b_name}.json"),
                           {"note": note, "success": r["ok"]})
     env.close()
@@ -484,15 +552,18 @@ def check(grips, pairs, hold, record, procs):
                     for x in r["held"][:3]]
             hm = max(r["miss_held"][e] for e in ("hand_l", "hand_r"))
             if hm > 0.1:
-                bits.append(f"hands miss {100 * hm:.0f}cm")
+                bits.append(f"hands slid {100 * hm:.0f}cm")
             if not all(gg or not w for gg, w in zip(r["grips"], r["grips_asked"])):
-                bits.append(f"grips {r['grips']} on {r['grip_on']}")
+                bits.append(f"grips {r['grips']} on {r['grip_on']} (latched at {r.get('grip_first')} s, "
+                            f"dropped {r.get('grip_dropped')}, wrong part {r.get('grip_wrong')})")
             if r["a_down"] is not None:
                 bits.append(f"A down {r['a_down']}s")
+            if r.get("reach_short"):
+                bits.append("placed short: " + ", ".join(f"{e} {100 * r['miss_start'][e]:.0f}cm" for e in r["reach_short"]))
             if r["start"] and r["start"][0]["depth"] > 0.08:
                 x = r["start"][0]
                 bits.append(f"placed {x['who']} {x['a']}>{x['b']} {100 * x['depth']:.0f}cm")
-            print(f"  {k}: prop {r['prop']:.2f}  " + "; ".join(bits))
+            print(f"  {k}: prop {r["prop"]:.2f} Mg, lean {100 * r["lean"]:.0f} cm  " + "; ".join(bits))
     print("wrote", os.path.relpath(CHECK_OUT, ROOT))
 
 
@@ -512,7 +583,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="the physics check of the exported poses")
     ap.add_argument("--grips", default="", help="comma list (default: every exported grip)")
     ap.add_argument("--pairs", default="", help="A:B,.. (default: like with like, A:A for each body)")
-    ap.add_argument("--hold", type=float, default=1.0)
+    ap.add_argument("--hold", type=float, default=HOLD_S, help="s the pose is held (judged over its second half)")
     ap.add_argument("--record", action="store_true")
     a = ap.parse_args()
     if a.check:

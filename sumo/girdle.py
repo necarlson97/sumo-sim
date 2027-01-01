@@ -21,14 +21,13 @@ the arm's length from there; a person's shoulder blade slides ~8-10 cm forward r
   SLACK, as far as the limits allow. Wrestler.plan solves it before the arm's IK, which
   then runs as before from the moved shoulder; set_action's reach clamp measures from
   the shoulder solve() gives the asked target.
-- `SUMO_GIRDLE_PROT` (off unless set) adds a protraction rhythm by the hand target's direction (`PROT_K`),
-  so an arm swung forward or across the chest carries its shoulder forward before it runs short.
+- A protraction rhythm by the hand target's direction (`PROT_K`, since 2026-12-31) carries the shoulder
+  forward as an arm swings forward or across the chest, before it runs short.
 - A body tune with `BodyTune.girdle` off holds it at 0.
 """
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
 
@@ -46,11 +45,11 @@ PEAK = 80.0            # N m x strength_scale: serratus / trapezius about the co
 RHYTHM = 0.15          # collarbone elevation per rad of the arm's elevation (~4 cm with the arm level) ...
 RHYTHM_FROM = 0.52     # ... past this (rad from hanging down)
 SLACK = 0.995          # the arm's share of its reach past which the girdle carries the shoulder on (a hanging arm: ~0.99)
-# The protraction rhythm (switch SUMO_GIRDLE_PROT=K, 0 / unset off: trial pending): the shoulder blade slides forward
+# The protraction rhythm (baked 2026-12-31 at 0.4, chosen in the grip pose lab): the shoulder blade slides forward
 # as the arm swings forward and across the body, whatever the reach, as a person's does (a hug's or a hook's forearms
 # then clear the other's back). prot = K x (the arm's horizontal angle from straight out past PROT_FROM) x the share of
-# the arm that is horizontal; K 0.22 gives the full 0.40 rad at 150 deg (well across the chest).
-PROT_K = float(os.environ.get("SUMO_GIRDLE_PROT", "") or 0.0)
+# the arm that is horizontal; K 0.4 gives the full 0.40 rad (RANGE's top) at ~102 deg, just across straight ahead.
+PROT_K = 0.4
 PROT_FROM = math.radians(45.0)   # rad from straight out sideways (90 deg: straight ahead)
 
 

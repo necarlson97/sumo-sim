@@ -273,10 +273,11 @@ The reach lab stays as the physics check: does that pose, reached, hold and carr
      where the sim carries the shoulder toward a far target first): now they do (`_girdle`), and the pairings with a
      hand short of its target went 24 -> 10 of 200, the worst miss 26 -> 16 cm (hook_chest, hook_pelvis: past even
      the girdle's reach, A must stand closer).
-     A protraction rhythm by the hand's direction (`SUMO_GIRDLE_PROT=K`, girdle.py `PROT_K`; off, no trial yet) brings
+     A protraction rhythm by the hand's direction (girdle.py `PROT_K`, baked at 0.4 on 2026-12-31, chosen by posing
+     with it; the sim, training and the pose lab all use it) brings
      the shoulder forward as the arm swings forward and across the chest, so a hug's or a hook's forearms could clear
      B's back without a value of the policy's own: K 0.22 moves it 3.4 cm on a level reach straight ahead, 5 at the
-     midline, 7 across, nothing hanging. The pose lab follows the same rule (switches.json, `--girdle-prot=K`), the
+     midline, 7 across, nothing hanging. The pose lab follows the same rule (`--girdle-prot=K` to try another), the
      export carries each pose's collarbones, and the check compares them with the sim's: within 0.6 deg on average
      (p95 1.2; the max 8 where the trunks differ). Measured on the poses of 2026-12-30 (K 0 -> 0.22): ok 130 -> 132 of
      200, the arms' depth into B much the same (hook_chest 3.5 cm mean, 12 max; hook_pelvis 3.5 -> 3.0, 7.6 -> 7.1;
@@ -286,6 +287,16 @@ The reach lab stays as the physics check: does that pose, reached, hold and carr
      225 kg): the live policy's carry episodes (24, random bodies, 2026-12-31) pressed bellies to a typical 3-6 cm and
      6-8 cm at the most at ~120-160 kg, 8-10 cm at ~190, 10-11 cm with A 230-277 kg against 150-175 kg, at 1-3.5 kN;
      never past 11.3 cm. Posed deeper, the sim pushes the pair apart to that.
+     **The check after the bake** (2026-12-31, the user's poses at 0.4): until then the check ran the sim at K 0 against
+     poses made at 0.4. With both at 0.4 the sim's collarbones match the lab's within ~2 deg, and the check asks a hand
+     posed on B to grip from the first step (it had asked only once the hand was within 8 cm of its spot, so a hand
+     placed short stayed open); per hand it records when the grip latched, drops and wrong-part latches. 25 of 40 pass.
+     Every remaining "placed short" (3-10 cm, hands, feet and head alike) is the whole of A standing higher than posed:
+     in a deep crouch (hook_chest knees ~100-116 deg) the flat foot needs more than the ankle's 40 deg dorsiflexion
+     stop, the sim's heel lifts and the body rises. The pose lab now holds the ankle to that range too (posed_wrestler.gd
+     `_ankle_stop`, config.py's `ankle_flex` -0.80 .. 0.70 rad): a flat foot past the stop is turned back to it, heel up,
+     and the check flags it (foot handle coral) once its toes sink more than 1 cm into the clay (`ANKLE_SINK_TOL`). The
+     sink is how much higher the sim stands the body: giant hook_chest 11 cm in the lab, 10 in the physics check.
      **Like with like for now** (2026-12-31, `grip_poses.gd LIKE_WITH_LIKE`): posing every body against every other (25
      pairings a grip) proved too much, so a grip is posed, checked and exported for A and B the same body (5); the B
      picker follows A, `grip_poses.py --check` defaults to A:A. The rung then draws B as A's body while it learns from

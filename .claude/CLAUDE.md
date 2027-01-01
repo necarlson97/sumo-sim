@@ -997,10 +997,13 @@ degrees, `sumo/girdle.py`'s joints and range; the upper arm's angles are then in
 physics): `Poses.add_clavicles` puts the pivot into portrait.gd's and posed_wrestler.gd's bodies, and the
 pose library has a shoulder ball for it (the hand held still) beside the elbow / knee balls. A reaching hand carries its collarbone
 as the sim's does (posed_wrestler.gd `_girdle`, sumo/girdle.py `solve`: lifted with the arm, then the shoulder moved
-toward a target past the arm's reach, within its range; with the switch `SUMO_GIRDLE_PROT=K` on, also brought forward
-by the hand's direction, forward and across the chest, `girdle.PROT_K`, the viewer reading the ladder's switches.json,
-`--girdle-prot=K` to try another) unless the pose sets that clavicle; `--girdle=0` leaves it to
-compare (before 2026-12-30 the posed hands fell short of what the sim reaches).
+toward a target past the arm's reach, within its range; and brought forward by the hand's direction, forward and
+across the chest, `girdle.PROT_K` 0.4 (posed_wrestler.gd `G_PROT_K`, baked 2026-12-31; `--girdle-prot=K` to try
+another)) unless the pose sets that clavicle; `--girdle=0` leaves it to
+compare (before 2026-12-30 the posed hands fell short of what the sim reaches). A foot reaching the clay is held to
+the sim's ankle range (`_ankle_stop`, config.py `ankle_flex` -0.80 .. 0.70 rad): a flat foot under a shin leaning past
+the stop is turned back to it, heel up, as the sim's is, and the Pairs tab flags it when its toes sink over 1 cm into the
+clay (`ANKLE_SINK_TOL`; the sink is how much higher the sim would stand that body).
 The library's **Pairs** tab (`pair_editor.gd`; `-- --mode=pairs [--kimarite=ID | --scene=stare_down]
 [--pair=W,L] [--refs] [--overlay[=ALPHA]] [--ref=N]`) edits two-wrestler poses together on the dohyo: the kimarite
 museum's finishes and the stare-down. Drag a hand, foot, elbow, knee, the head (bends the trunk: abdomen and chest, half each) or the pelvis, each in the camera's plane; a foot dragged below the clay stands flat on it; any edit pins the pelvis height ("y"), so nothing re-rests on the clay. T (the view's top-right Move / Rotate toggle, `--rotate[=W:head]`) swaps the balls for three rings round the picked one (pelvis: yaw, lean, roll; head: the trunk's twist and bends; a foot: its yaw on the clay, its three axes when free). A kimarite's

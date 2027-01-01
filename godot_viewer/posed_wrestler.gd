@@ -190,10 +190,38 @@ func _place_frame(fr: Dictionary) -> void:
 		(parts[part] as Node3D).global_transform = global_transform * local
 
 
+## The ankle's flexion range, as the sim's (config.py ankle_flex, -0.80 .. 0.70 rad; + toes up toward the shin).
+## A foot laid flat under a shin leaning further forward than ANKLE_FLEX.y would bend the ankle past its stop: the
+## sim's foot stops there, heel up, toes into the clay, and set_pose rests the body on them, so all of it stands
+## higher. Here the foot is turned back to the stop about the ankle, and `ankle_over[foot]` says by how much
+## (degrees past) and how far its toes sink under the clay (m: how much higher the sim would stand this body).
+const ANKLE_FLEX := Vector2(-45.84, 40.11)
+var ankle_over := {}
+
+
+func _ankle_stop(eff: String) -> void:
+	var foot: Node3D = parts[eff]
+	var shin: Node3D = parts[CHAINS[eff][1]]
+	var sb := shin.global_basis.orthonormalized()
+	var rel := sb.inverse() * foot.global_basis.orthonormalized()
+	var ang := rad_to_deg(atan2(rel.x.y, rel.x.x))
+	var lim := clampf(ang, ANKLE_FLEX.x, ANKLE_FLEX.y)
+	if absf(ang - lim) < 0.05:
+		return
+	foot.global_basis = Basis(sb.z, deg_to_rad(lim - ang)) * foot.global_basis
+	var low := INF
+	for kind in geoms:
+		if _part_of(kind) == eff:
+			low = minf(low, _geom_low(geoms[kind][0], geoms[kind][1]))
+	var floor_y := global_position.y
+	ankle_over[eff] = {"deg": ang - lim, "sink": maxf(floor_y - low, 0.0) if low < INF else 0.0}
+
+
 ## Pass 2: bend each reaching limb onto its target. `other`: the opponent.
 func reach(other) -> void:
 	var r: Dictionary = spec.get("reach", {})
 	clavicle_turn.clear()
+	ankle_over.clear()
 	for eff in r:
 		var tgt := target(r[eff], other)
 		var pole: Vector3 = spec.get("pole_" + eff, _default_pole(eff))
@@ -206,6 +234,7 @@ func reach(other) -> void:
 			if r[eff][0] == "clay":
 				foot.global_basis = flat
 			# else keep the shin's orientation (a hooking foot)
+			_ankle_stop(eff)
 	if clear_arms:
 		clear(other)
 
@@ -608,11 +637,12 @@ func surface(kind: String, angle: float, height: float, out: float) -> Vector3:
 ## SLACK of the arm's reach the shoulder moved toward the target until the arm is back at SLACK, within its range
 ## (Poses.CLAV_*). Without it the posed hand fell short where the sim's reaches (~9 cm forward, 8 up). A pose that sets
 ## the side's clavicle itself ("j" "clavicle_l" / "clavicle") keeps it. The protraction rhythm (girdle.py PROT_K,
-## switch SUMO_GIRDLE_PROT) brings the shoulder forward as the arm swings forward and across the chest: its strength
-## the ladder's (runs/ab_queue/switches.json; the environment's wins), `--girdle-prot=K` to try another.
+## G_PROT_K here) brings the shoulder forward as the arm swings forward and across the chest; `--girdle-prot=K` to
+## try another.
 const G_RHYTHM := 0.15
 const G_RHYTHM_FROM := 0.52
 const G_SLACK := 0.995
+const G_PROT_K := 0.4              # girdle.py PROT_K
 const G_PROT_FROM := 45.0          # deg from straight out sideways
 
 static var _g_off = null
@@ -620,18 +650,10 @@ static var _g_prot = null
 
 static func girdle_prot() -> float:
 	if _g_prot == null:
-		_g_prot = 0.0
-		var v := OS.get_environment("SUMO_GIRDLE_PROT")
-		if v == "":
-			var f := FileAccess.open(ProjectSettings.globalize_path("res://").path_join("../runs/ab_queue/switches.json"), FileAccess.READ)
-			if f != null:
-				var d = JSON.parse_string(f.get_as_text())
-				if d is Dictionary:
-					v = str(d.get("SUMO_GIRDLE_PROT", ""))
+		_g_prot = G_PROT_K
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--girdle-prot="):
-				v = a.get_slice("=", 1)
-		_g_prot = v.to_float() if v != "" else 0.0
+				_g_prot = a.get_slice("=", 1).to_float()
 	return _g_prot
 
 static func _girdle_off() -> bool:          # (`--girdle=0`: the collarbone left as posed, to compare)

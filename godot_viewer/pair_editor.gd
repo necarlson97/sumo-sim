@@ -131,6 +131,7 @@ var _j_spins := {}            # part -> [SpinBox x3]
 var _reach_label: Label
 var _check_grid: GridContainer   # the grip's 5 x 5 pairing check (_check_pairings)
 var _bad_handles := {}        # "W:hand_l" -> true: handles whose limb is past its allowance (_colour_handles)
+var _off_handles := {}      # handle keys of grip hands off B's body (orange)
 var _audit := {}              # grip|a|b|posture|edits -> issues: the pickers' options checked (_refresh_audit)
 var _audit_root: Node3D       # hidden: the figures those are posed on, so the view never changes
 var _audit_figs := {}         # "a|b" -> [W, L]
@@ -351,6 +352,9 @@ const OWN_PAIRS := [["upper_arm", ["abdomen", "mawashi", "thigh_l", "thigh_r"]],
 	["forearm", ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r"]],
 	["hand", ["abdomen", "chest", "mawashi", "head", "thigh_l", "thigh_r"]]]
 const BAD_HANDLE := Color(1.0, 0.45, 0.36, 0.6)      # coral: a limb past its allowance
+const OFF_HANDLE := Color(1.0, 0.64, 0.12, 0.65)     # orange: a grip's hand not on B's body
+const HAND_ON_TOL := 0.01      # m: a grip's hand may sit this far off B's surface and still count as on it
+const ANKLE_SINK_TOL := 0.01   # m: a foot past the ankle's stop may sink its toes this far (the sim raising the body by it)
 ## Which handle answers for a part: an arm's to its elbow and hand, a leg's to its knee and foot, the chest and head to
 ## the head (it bends the trunk), the belly and belt to the pelvis. (No collarbone handle: the policy can't set it, the
 ## hand's target does, posed_wrestler.gd _girdle as sumo/girdle.py.)
@@ -385,7 +389,8 @@ static func _handles_of(part: String) -> Array:
 ## The posed pair as it stands: [{"what", "depth", "allow", "parts": [[side, part], ..]}] past their allowance, worst
 ## first, and the reach misses ("parts" empty).
 func _pose_check(s := "W") -> Array:
-	return _check_figs(figs[s], figs["L" if s == "W" else "W"], (_pose()[s] as Dictionary).get("reach", {}), s)
+	return _check_figs(figs[s], figs["L" if s == "W" else "W"], (_pose()[s] as Dictionary).get("reach", {}), s,
+		_is_grip() and s == "W")
 
 
 ## Soft into soft for a pair weighing `ma` and `mb` kg (0: unknown, ALLOW_SOFT).
@@ -416,7 +421,23 @@ static func mass_of(id: String) -> float:
 	return m
 
 
-static func _check_figs(f, o, reach: Dictionary, s := "W") -> Array:
+## Posed.depth without its floor at 0: negative is the gap between the two shapes.
+static func _signed_depth(a: Dictionary, b: Dictionary) -> float:
+	var deep := -INF
+	var ab: Vector3 = b["b"] - b["a"]
+	var ll := ab.length_squared()
+	for i in 7:
+		var t := i / 6.0
+		var p: Vector3 = (a["a"] as Vector3).lerp(a["b"], t)
+		var u := 0.0 if ll < 1e-9 else clampf((p - b["a"]).dot(ab) / ll, 0.0, 1.0)
+		var q: Vector3 = b["a"] + ab * u
+		deep = maxf(deep, Posed._radius(a, t) + Posed._radius(b, u) - p.distance_to(q))
+	return deep
+
+
+## `hands_on` (grips): each of f's hands must touch o's body, its gap to o's nearest part at most HAND_ON_TOL, else
+## an issue of kind "off" (its handle orange).
+static func _check_figs(f, o, reach: Dictionary, s := "W", hands_on := false) -> Array:
 	var os_ := "L" if s == "W" else "W"
 	var soft := soft_allow(float(f.get_meta("kg", 0.0)), float(o.get_meta("kg", 0.0)))
 	var out: Array = []
@@ -454,6 +475,24 @@ static func _check_figs(f, o, reach: Dictionary, s := "W") -> Array:
 			var d := maxf(Posed.depth(shapes[shin], shapes[other]), Posed.depth(shapes[other], shapes[shin]))
 			if d > ALLOW_HARD:
 				out.append({"what": "shins crossed", "depth": d, "allow": ALLOW_HARD, "parts": [[s, shin], [s, other]]})
+	if hands_on:
+		for side in ["_l", "_r"]:
+			var hk: String = "hand" + side
+			if not shapes.has(hk):
+				continue
+			var best := -INF
+			for b in oshapes:
+				best = maxf(best, maxf(_signed_depth(shapes[hk], oshapes[b]), _signed_depth(oshapes[b], shapes[hk])))
+			if best < -HAND_ON_TOL:
+				out.append({"what": "%s off B's body, a gap of" % hk, "depth": -best, "allow": HAND_ON_TOL,
+					"parts": [[s, hk]], "kind": "off"})
+	for foot in f.ankle_over:      # a flat foot past the ankle's stop (posed_wrestler.gd _ankle_stop): the sim's stands
+		var ov: Dictionary = f.ankle_over[foot]      # heel up, the body raised by the toes' sink
+		if ov["sink"] <= ANKLE_SINK_TOL:
+			continue
+		out.append({"what": "%s's ankle %.0f° past its %.0f° stop: the sim stands this body higher by" % [foot,
+			absf(ov["deg"]), Posed.ANKLE_FLEX.y if ov["deg"] > 0.0 else -Posed.ANKLE_FLEX.x], "depth": ov["sink"],
+			"allow": ANKLE_SINK_TOL, "parts": [[s, foot]]})
 	out.sort_custom(func(x, y) -> bool: return x["depth"] - x["allow"] > y["depth"] - y["allow"])
 	for eff in reach:
 		var t: Array = reach[eff]
@@ -545,7 +584,7 @@ func _audit_pose(g: String, a: String, b: String, posture: String) -> Array:
 	fl.place(_spec(p, "L"))
 	fl.reach(fw)
 	fw.reach(fl)
-	return _check_figs(fw, fl, (p["W"] as Dictionary).get("reach", {})).filter(
+	return _check_figs(fw, fl, (p["W"] as Dictionary).get("reach", {}), "W", true).filter(
 		func(it) -> bool: return not (it["parts"] as Array).is_empty())
 
 
@@ -580,20 +619,27 @@ func _colour_handles() -> void:
 	if figs.is_empty():
 		return
 	var bad := {}
+	var off := {}
 	var sides: Array = ["W"] if _is_grip() else ["W", "L"]
 	for s in sides:
 		for it in _pose_check(s):
 			for sp in it["parts"]:
 				for h in _handles_of(sp[1]):
-					bad[sp[0] + ":" + h] = true
+					if it.get("kind", "") == "off":
+						off[sp[0] + ":" + h] = true
+					else:
+						bad[sp[0] + ":" + h] = true
 	_bad_handles = bad
+	_off_handles = off
 	for key in _handles:
 		if key != _hover:
 			(_handles[key][1] as StandardMaterial3D).albedo_color = _handle_color(key)
 
 
 func _handle_color(key: String) -> Color:
-	return BAD_HANDLE if _bad_handles.has(key) else HANDLE_COLOR[key.get_slice(":", 0)]
+	if _bad_handles.has(key):
+		return BAD_HANDLE
+	return OFF_HANDLE if _off_handles.has(key) else HANDLE_COLOR[key.get_slice(":", 0)]
 
 
 static func _check_text(issues: Array) -> String:
