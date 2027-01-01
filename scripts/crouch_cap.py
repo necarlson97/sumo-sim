@@ -7,14 +7,13 @@ pelvis down whenever it rides more than `pd_band` over that height: a ceiling th
 down, never a lift. No shoves, no off-height cutoff, no goal changes. The episode ends when
 the body falls (env's own test) or the ramp's hold ends.
 
-Each body is played with today's box sole and, with --toes, with the lab's passive toe
-hinge (body.TOES, docs/experiments.md "Toes"): the policy can't see the toe joint (it isn't
-in joint_list), so it plays the toes blind.
+(Commit 6589746 also played each body on a passive toe hinge, `--toes`; removed with the
+toe prototype: docs/experiments.md "Toes".)
 
-  .venv\\Scripts\\python.exe scripts\\crouch_cap.py [--bodies median,giant,...] [--toes] [--floor 0.35]
+  .venv\\Scripts\\python.exe scripts\\crouch_cap.py [--bodies median,giant,...] [--floor 0.35]
       [--ramp 16] [--hold 4] [--seed S] [--which best|latest | --model Z] [--out DIR]
 
-Replays: <out>/<body>_<box|toes>.json (meta "note": lowest hips held, when and how it ended),
+Replays: <out>/<body>_box.json (meta "note": lowest hips held, when and how it ended),
 for the replay grid. The printed table per body: the lowest pelvis height held (x standing,
 while the press was under 0.3 M g, i.e. the hips' own), the lowest reached at all, the cap
 when it fell (if it did), the peak ankle dorsiflexion and knee flexion, the heel's peak lift.
@@ -44,33 +43,14 @@ def cap_at(t: float, a) -> float:
     return float(max(a.floor, 1.0 - (1.0 - a.floor) * (t - a.lead) / a.ramp))
 
 
-def play(name: str, toes: bool, policy, zp: str, a, out: str):
-    from sumo import body, roster
+def play(name: str, policy, zp: str, a, out: str):
+    from sumo import roster
     from sumo.env import SumoEnv
     from sumo.replay import export_replay
     from sumo.stages.locomotion import pelvis_height
 
-    body.TOES = dict(body.TOE_DEFAULTS) if toes else None
-    try:
-        env = SumoEnv("crouch_walk", record=True, athletes=[roster.body_named(name)])
-    finally:
-        body.TOES = None
+    env = SumoEnv("crouch_walk", record=True, athletes=[roster.body_named(name)])
     st = env.stage
-    if toes:                               # the toes count as feet: for the fall test and the feet's contact flags
-        toe_g = np.array([env.model.geom(f"{env.me.p}toes_{s}").id for s in "lr"])
-        st.allowed_floor = lambda e: toe_g
-        scan = env._scan_contacts
-
-        def scan_toes(dt=None, _scan=scan):
-            out = _scan(dt)
-            d = env.data
-            g1, g2 = d.contact.geom1[:d.ncon], d.contact.geom2[:d.ncon]
-            for k, g in enumerate(toe_g.tolist()):
-                other = np.concatenate([g2[g1 == g], g1[g2 == g]])
-                if any(env.is_ground[int(o)] for o in other):
-                    env.me.foot_contact[k] = 1.0
-            return out
-        env._scan_contacts = scan_toes
     st.set_goal("still")
     st.push_share, st.change_prob, st.low_start, st.shikiri_share = 0.0, 0.0, 0.0, 0.0
     st.off_grace = 1e9
@@ -114,7 +94,7 @@ def play(name: str, toes: bool, policy, zp: str, a, out: str):
                 fell_at, fell_cap = env.t, c
             break
     how = f"fell at {fell_at:.1f}s, cap {fell_cap:.2f}" if fell_at is not None else "held to the end"
-    tag = f"{name}_{'toes' if toes else 'box'}"
+    tag = f"{name}_box"
     note = f"{tag}: hips held {low_own:.2f} (reached {low_any:.2f}) x standing; {how}"
     meta = {"stage": "crouch_walk", "model": os.path.relpath(zp, ROOT), "seed": a.seed,
             "result": "fell" if fell_at is not None else "time limit", "success": fell_at is None,
@@ -129,7 +109,6 @@ def main():
     from sumo.runs import add_policy_args, policy_of
     add_policy_args(ap, which="best")
     ap.add_argument("--bodies", default=BODIES)
-    ap.add_argument("--toes", action="store_true", help="also play each body on the passive toe hinge")
     ap.add_argument("--floor", type=float, default=0.35, help="the cap's lowest (x standing pelvis height)")
     ap.add_argument("--lead", type=float, default=1.5, help="s standing before the cap comes down")
     ap.add_argument("--ramp", type=float, default=16.0, help="s from 1.0 to the floor")
@@ -150,11 +129,10 @@ def main():
     print(f"{os.path.relpath(zp, ROOT)}  cap 1.0 -> {a.floor} over {a.ramp}s  -> {os.path.relpath(a.out, ROOT)}")
     print(f"{'':18s} {'held':>5s} {'reached':>7s} {'fell (cap)':>12s} {'dorsi':>6s} {'knee':>5s} {'heel cm':>7s} {'inv':>4s}")
     for name in a.bodies.split(","):
-        for toes in ((False, True) if a.toes else (False,)):
-            r = play(name, toes, policy, zp, a, a.out)
-            fell = f"{r['fell']:.1f}s ({r['cap']:.2f})" if r["fell"] is not None else "-"
-            print(f"{r['tag']:18s} {r['low_own']:5.2f} {r['low_any']:7.2f} {fell:>12s} {r['dorsi']:6.0f} "
-                  f"{r['knee']:5.0f} {100 * r['heel']:7.1f} {r['inv']:4.0f}", flush=True)
+        r = play(name, policy, zp, a, a.out)
+        fell = f"{r['fell']:.1f}s ({r['cap']:.2f})" if r["fell"] is not None else "-"
+        print(f"{r['tag']:18s} {r['low_own']:5.2f} {r['low_any']:7.2f} {fell:>12s} {r['dorsi']:6.0f} "
+              f"{r['knee']:5.0f} {100 * r['heel']:7.1f} {r['inv']:4.0f}", flush=True)
 
 
 if __name__ == "__main__":

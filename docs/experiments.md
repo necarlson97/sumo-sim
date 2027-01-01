@@ -2327,6 +2327,13 @@ calves into thighs, so depth there was set by the soft-tissue cap chosen, not by
 
 ## Toes: can the bodies crouch heel-up? (2026-12-31, prototype)
 
+**Removed the next day; the code is at commit 6589746** (`git show 6589746 -- sumo/body.py scripts/toe_lab.py
+scripts/toe_walk.py scripts/crouch_cap.py`: `body.TOES` and `_foot_xml`, the heel-up crouch lab, walks / runs on toes,
+and crouch_cap's `--toes`; toes counted as feet there by patching `allowed_floor` and `_scan_contacts`). Played blind by
+today's policy (the toe joint isn't observed): walks and the run start stayed up as on the box (`toe_walk.py`, median and
+giant); the lowered ceiling took the bodies about as low, the giant worse (0.51 vs 0.37, heel 23 cm up). Picking it up
+again: a toe flexor driven with the ankle's plantarflexion first, then the toe angle in the observation and training.
+
 `sumo/body.py TOES` (None everywhere; `scripts\toe_lab.py` sets it): the box sole split at the ball (73% of its
 length) into a rear foot and the toes on a passive hinge, spring to flat and damper, no motor, not in joint_list, the
 sole's outline, bottom and mass unchanged (goldens pass with it off). What the lab found:

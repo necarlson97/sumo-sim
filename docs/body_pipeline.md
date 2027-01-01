@@ -303,6 +303,31 @@ most); strike 0.76 -> 0.64 (1 / 4) and own 0.88 -> 0.76 (2 / 5) went the other w
 carries over to the new frame unharmed, so the window starts from no dip: a harm verdict would mean training under the
 new frame went wrong, not the switch itself.
 
+## The ankle's range (2026-12-31)
+
+Two joints per ankle (config.py): `ankle_flex` (positive dorsiflexion, toes up) and `ankle_inv` (mirrored; positive is
+eversion, the sole turned out, so inversion is its low end). The foot's toe-in / toe-out is the hip's rotation; the
+box sole has no toe joint and no midfoot. Against a person (the human column is textbook ranges, from memory, not
+checked against a source here):
+
+| motion | ours | human | notes |
+|---|---|---|---|
+| dorsiflexion | 40 deg (0.70 rad); 47 (0.82) under trial ankle_dorsi | ~40 healthy, 45-50 athletes (weight-bearing lunge test) | the pose lab's grips ask 41-67 for 23 of 40 poses (docs/grip_rung.md) |
+| plantarflexion | 46 (0.80) | 40-55 (50 textbook) | fine |
+| inversion | 23 (0.40); 35 (0.61) behind `$SUMO_ANKLE_INV` (trial ankle_inv, planned) | 30-35 | the policy's deep squat sits on the 23 stop (below) |
+| eversion | 23 (0.40) | 15-20 | kept: the missing midfoot's roll onto the foot's inner edge stands in for it |
+| toes (MTP) | none | 60-90 extension | a passive toe hinge was prototyped and removed (docs/experiments.md "Toes") |
+| torque, dorsi / plantar | 45 / 235 N m | ~42 / 122-200 (median-man isometric) | plantar on the strong side |
+
+What the squat tests said (docs/experiments.md "How low can the bodies squat?"):
+- **By IK, hips over the feet**, the narrow crouch stops on dorsiflexion: hip height 0.70 of standing at 40 deg, 0.60
+  at 47; hips 7.5-10% of height back, full depth whatever the ankle. The wide stance (toes 45-90 deg out) stops on
+  eversion and the hip's rotation / abduction ends at 0.36-0.53, not on dorsiflexion.
+- **The policy itself** (`scripts\crouch_cap.py`: the ladder's policy in crouch_walk, a press-backed ceiling lowered
+  from 1.0 to 0.35 over 16 s) takes every eval body to 0.36-0.45 with the hips back and the trunk folded: 0.37-0.43 at
+  40 deg, about the same at 47 (the stop matters for reaching forward onto an opponent, not this still squat). Its
+  squat pressed the inversion stop (23-25 deg used, at the stop); at 35 it used 28-36 deg, depth unchanged.
+
 ## The pipeline (policy 50 Hz, physics 200 Hz)
 
 | # | Stage | Now | Human | Kind |
