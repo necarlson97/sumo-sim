@@ -1,6 +1,6 @@
 """Strike lab: which strike help lands blows for our bodies. Runs drills_advanced "strike"
 episodes with the help forced on (Drills._helped), at the gate's dials, on the eval bodies,
-for a grid of the help's settings (stages.Drills `thrust_*`, `strike_swing`, `swing_*`, `strike_walk`, `strike_range` (LO~HI~SPEED), `hh_dist`),
+for a grid of the help's settings (stages.Drills `thrust_*`, `strike_swing`, `swing_*`, `strike_walk`, `hh_dist`),
 and scores each setting on what the strike win reads: the counted blows (strategies STRIKE_HIT by the arm, wound up
 STRIKE_TRAVEL, since 2026-12-13), how far the open blows travelled, the gaps between counted blows, and wins. The
 base setting is the stage's own (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23). "none" in a grid is None.
@@ -156,7 +156,7 @@ def _episode(job):
     # the base: the stage's own settings now (until 2026-12-13 the 2 Hz thrusts from before 2026-11-23)
     base = {k: getattr(type(st), k) for k in ("thrust_back", "thrust_depth", "strike_walk", "thrust_hz", "hh_dist",
                                               "strike_swing", "swing_out", "swing_fwd", "swing_up", "swing_side",
-                                              "swing_depth", "swing_head_reach", "strike_kinds", "strike_range")}
+                                              "swing_depth", "swing_head_reach", "strike_kinds")}
     for k, v in {**base, **setting}.items():
         if k == "thrust_mode":       # (older results' settings)
             continue

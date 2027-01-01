@@ -207,18 +207,6 @@ class Drills(ShikiriStart, OpponentStage):
     # "state", strike_lab 2026-11-23: every setting 8-20 wins in 60 against the clock's 27; what
     # decides a helped strike is the start, B standing. Removed 2026-11-24, in git before then)
     strike_walk = None               # m/s, strike's walk in while striking (None: push_walk)
-    # `$SUMO_STRIKE_RANGE` "LO,HI,SPEED" (2026-12-29, trial strike_range; off: unset, the walk in while touching): from
-    # first contact strike's help walks A in past HI m (pelvis to pelvis, horizontal), holds between, and steps back
-    # (off the bales, `_off_edge`) under LO, at SPEED m/s x my balance (`press_level`); the legs' cue rows carry it to
-    # unhelped steps too. Why (live latest 2026-12-29, strike episodes from first touch, 120 unhelped / helped,
-    # runs/probe/strike_range/): A spent 64% of the time with the pelvises under 0.6 m, where strokes land least
-    # (stroke_probe: jabs 11% under 0.45 m, 20% at 0.6-0.8, 35-40% past 1 m), walking itself in (A toward B +0.09-0.67
-    # m/s at every range, B backing off); the help walked it in too (push_walk while touching). Asked to back off
-    # (0.9-1.1 m, 0.8 m/s, helped) A still walked in at +0.31 m/s with B not holding it: the policy never followed a
-    # backward cue while striking, so a helped strike_lab grid couldn't show the range's worth (wins 55-63 of 120
-    # everywhere); training on the cue is the test
-    strike_range = tuple(float(x) for x in os.environ["SUMO_STRIKE_RANGE"].split(",")) \
-        if os.environ.get("SUMO_STRIKE_RANGE") else None
     # strike's swing (harite, since 2026-12-13; `strike_swing` False: the straight thrusts above): each hand winds up
     # out to its own side (`swing_out` m beside its shoulder, `swing_fwd` m ahead, `swing_up` m up), clear of my belly,
     # and sweeps in and across at the side of their head (`swing_side` x its radius toward that hand), `swing_depth` m
@@ -259,6 +247,15 @@ class Drills(ShikiriStart, OpponentStage):
     # policy's close-in swings went from 2% of its strokes landing 3% to 7% landing 14%, level with its jabs there
     # (stroke_probe.py, 240 strike episodes each, runs/probe/stroke_swing/): kept to teach the swing.
     strike_pick_gap = (0.7, 0.1)
+    # `$SUMO_STRIKE_SWING_IMITATE` K (2026-12-29, trial strike_swing_imitate; off: 1): a strike row whose stroke the gap
+    # rule forced to the swing (either hand, `_strike_forced`) weighs K x in the imitation (its "weight_k": the label's
+    # `label_weights` 4, a helped row's 1, either still x its stroke's outcome, symmetric_ppo IMITATE_HIT / MISS). Why
+    # (stroke_probe.py, live latest 2026-12-29, same 240 seeds unhelped / helped): close in the help's swing lands 16%,
+    # the policy's own 3% on the 5% of its strokes it swings; none of the swing's shape settings moved the help's past
+    # noise (all 15-20%, runs/probe/stroke_swing/grid/), so the gap left is the policy's imitation of it. (Tried before
+    # it: `$SUMO_STRIKE_RANGE`, the help holding 0.8-1.0 m, trial strike_range 2026-12-30, NOT HELPED and deleted: time
+    # close in +5.8 +- 2.6 pts, landed blows / ep -0.20 +- 0.12; in git at fc5c972)
+    strike_swing_imitate = float(os.environ.get("SUMO_STRIKE_SWING_IMITATE", "") or 1.0)
     _strike_drive = None             # per hand: driving on the last step (a wind-up's start picks)
     _strike_alts = None              # this step's arm action per stroke (Drills.imitation's "alts")
     # strike's rhythm pay (since 2026-12-14), unhelped strike episodes within `hand_help_dist` of B: each hand's speed
@@ -958,14 +955,6 @@ class Drills(ShikiriStart, OpponentStage):
             else:                          # push charge); the strafe only on a hold, them not on me
                 v = -self.pull_back * g - self._pull_side * self.pull_strafe * side
             return self._off_edge(env, v)
-        if self.slot == "strike" and self.strike_range is not None:
-            lo, hi, speed = self.strike_range
-            walk = speed * self.press_level
-            if dist > hi:
-                return walk * g
-            if dist < lo:
-                return self._off_edge(env, -walk * g)
-            return np.zeros(2)
         if self.slot not in self.walk_slots:
             return None
         if self.spot_parts.get(self.slot) == "mawashi" and not self._on_belt(env):
@@ -1642,6 +1631,10 @@ class Drills(ShikiriStart, OpponentStage):
             row["shown"] = bool(self._helped)
             if self.strike_imitate_step != 1.0:
                 row["step"] = (list(range(t0, t0 + 6)), float(self.strike_imitate_step))
+            kinds = self._kinds()
+            if self.strike_swing_imitate != 1.0 and self._strike_forced is not None and any(
+                    self._strike_forced[h] and kinds[self._strike_pick[h]] == "swing" for h in (0, 1)):
+                row["weight_k"] = float(self.strike_swing_imitate)
         return row
 
     def opponent_command(self, env, i):
