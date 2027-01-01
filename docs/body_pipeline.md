@@ -314,7 +314,7 @@ checked against a source here):
 |---|---|---|---|
 | dorsiflexion | 47 deg (0.82 rad; was 40, 0.70, until trial ankle_dorsi baked 2027-01-01: pooled 81 gained vs 72 lost, p 0.52) | ~40 healthy, 45-50 athletes (weight-bearing lunge test) | the pose lab's grips ask 41-67 for 23 of 40 poses (docs/grip_rung.md) |
 | plantarflexion | 46 (0.80) | 40-55 (50 textbook) | fine |
-| inversion | 23 (0.40); 35 (0.61) behind `$SUMO_ANKLE_INV` (trial ankle_inv, planned) | 30-35 | the policy's deep squat sits on the 23 stop (below) |
+| inversion | 35 (0.61; was 23, 0.40, until trial ankle_inv baked 2027-01-01: pooled 76 gained vs 83 lost, p 0.63) | 30-35 | the policy's deep squat sat on the 23 stop (below) |
 | eversion | 23 (0.40) | 15-20 | kept: the missing midfoot's roll onto the foot's inner edge stands in for it |
 | toes (MTP) | none | 60-90 extension | a passive toe hinge was prototyped and removed (docs/experiments.md "Toes") |
 | torque, dorsi / plantar | 45 / 235 N m | ~42 / 122-200 (median-man isometric) | plantar on the strong side |

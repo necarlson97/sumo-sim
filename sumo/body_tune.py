@@ -12,7 +12,6 @@ policy (armature, the PD's velocity target outside the jog, the torque-angle flo
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 
 
@@ -100,12 +99,12 @@ HUMAN = BodyTune(
             # rollback point pooled 81 gained vs 72 lost (p 0.52), drills_advanced 30 / 27 (docs/body_pipeline.md
             # "The ankle's range"). Past ~50 a person comes up on the balls of the feet, which the box sole can't do.
             "ankle_flex": (-0.80, 0.82),
-            # $SUMO_ANKLE_INV (rad; trial ankle_inv, planned 2026-12-31): the ankle's inversion stop (the sole turned
-            # in: ankle_inv's low end, mirrored, positive being eversion), config.py's 0.40 (23 deg) opened toward the
-            # human ~30-35 deg; eversion keeps its 23 (human ~15-20, and the missing midfoot's roll onto the foot's
-            # inner edge stands in there)
-            **({"ankle_inv": (-float(os.environ["SUMO_ANKLE_INV"]), 0.40)}
-               if os.environ.get("SUMO_ANKLE_INV") else {})},
+            # the ankle's inversion stop (the sole turned in: ankle_inv's low end, mirrored, positive being eversion),
+            # config.py's 0.40 (23 deg) opened to the human ~35 (0.61): the policy's deep squat sat on the 23 stop.
+            # Eversion keeps its 23 (human ~15-20; the missing midfoot's roll onto the foot's inner edge stands in
+            # there). Trial ankle_inv, baked 2027-01-01: after 1 chunk against the rollback point pooled 76 gained vs
+            # 83 lost (p 0.63), drills_advanced 33 / 34
+            "ankle_inv": (-0.61, 0.40)},
 )
 
 # the joints' MuJoCo damping (N m s/rad) under `damping`: big joints, the small ones (shoulders,
