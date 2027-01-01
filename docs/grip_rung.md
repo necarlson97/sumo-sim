@@ -297,6 +297,11 @@ The reach lab stays as the physics check: does that pose, reached, hold and carr
      `_ankle_stop`, config.py's `ankle_flex` -0.80 .. 0.70 rad): a flat foot past the stop is turned back to it, heel up,
      and the check flags it (foot handle coral) once its toes sink more than 1 cm into the clay (`ANKLE_SINK_TOL`). The
      sink is how much higher the sim stands the body: giant hook_chest 11 cm in the lab, 10 in the physics check.
+     **Trial ankle_dorsi** (2026-12-31): 40 deg is about the healthy adult mean (weight-bearing lunge test), not an
+     athlete's ~45-50, so the stop goes to 0.82 rad (47 deg) on the live run behind `$SUMO_ANKLE_DORSI`
+     (body_tune.HUMAN.ranges; the pose lab follows switches.json). Shin lean in the 40 exported poses: 23 past 40 deg, 18
+     past 45, 9 past 50, 5 past 55 (hook_chest, hook_head, hug, to 67 deg on giant): those a person holds heels up on the
+     balls of the feet, which the box sole can't (the toe segment, a later question).
      **Like with like for now** (2026-12-31, `grip_poses.gd LIKE_WITH_LIKE`): posing every body against every other (25
      pairings a grip) proved too much, so a grip is posed, checked and exported for A and B the same body (5); the B
      picker follows A, `grip_poses.py --check` defaults to A:A. The rung then draws B as A's body while it learns from

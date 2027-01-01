@@ -102,6 +102,8 @@ OLD_PIPELINES = r"_ab_run\.ps1|night\d_run\.ps1"
 SWITCHES = [
     "SUMO_STRIKE_RANGE",                 # (Drills.strike_range: strike's help holds "LO,HI" m from B, stepping at SPEED; trial strike_range)
     "SUMO_LIFT_REGRIP",                  # (DrillsAll.lift_regrip: lift's grip label by place, grip-spot pay, apart regrip starts, B braced until lifted)
+    "SUMO_ANKLE_DORSI",                  # (body_tune.HUMAN.ranges: the ankle's dorsiflexion stop in rad, 0.70 -> 0.82; trial ankle_dorsi)
+    "SUMO_ANKLE_INV",  # (body_tune.HUMAN.ranges: the ankle's inversion stop in rad, 0.40 -> 0.61; trial ankle_inv)
 ]
 REHEARSE = r" --rehearse-(?:remember|frac|dials) \S+| --rehearse-teacher| --rehearse \S+| --anchor \S+"
 SNAP_FILES = ("latest.zip", "latest_vecnormalize.pkl", "rung_start.txt")

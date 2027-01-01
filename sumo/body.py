@@ -112,6 +112,37 @@ def joint_list() -> list[tuple[str, JointSpec, float]]:
     return out
 
 
+# A lab prototype, off everywhere (scripts/toe_lab.py sets it before building): the foot split at the ball into a rear
+# foot (heel to the metatarsal heads) and the toes, on a passive hinge (a spring to flat and a damper, no motor, not in
+# joint_list: observations, actions, muscles and the mirror map unchanged). The box sole can only stand heel-up on its
+# front edge, with no ankle authority; a person comes up onto the balls of the feet to crouch low and upright
+# (shikiri, sonkyo, the tachiai drive). None: the box sole. Else a dict: "ball" (the hinge's share of the sole's length
+# from the heel, 0.73), "range" (toe flexion, extension rad), "k" (spring, N m/rad per kg of body), "c" (damping,
+# N m s/rad per kg), "toe_mass" (the toes' share of the foot's mass).
+TOES: dict | None = None
+TOE_DEFAULTS = {"ball": 0.73, "range": (-0.6, 1.2), "k": 0.2, "c": 0.02, "toe_mass": 0.15}
+
+
+def _foot_xml(p: str, side: str, k: float, sg: dict, mass: float, body_kg: float, foot_fr: str, col: str) -> list[str]:
+    """The split foot (TOES): the rear foot's box, then the toes' body on the hinge at the ball, under the foot body.
+    The sole's outline and bottom are the box sole's, so a flat foot stands exactly where it did."""
+    t = {**TOE_DEFAULTS, **TOES}
+    x0, x1 = -0.08 * k, 0.18 * k                 # the box sole's heel and toe (ankle at x 0)
+    xb = x0 + t["ball"] * (x1 - x0)              # the ball: the hinge
+    zb, hz = -0.08 * k, 0.035 * k                # the sole's bottom; the rear foot's half height
+    hy = 0.055 * sg["foot"]
+    tz = 0.6 * hz                                # the toes a little thinner
+    M = (mass * (1.0 - t["toe_mass"]), mass * t["toe_mass"])
+    return [f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.5 * (x0 + xb), 0, zb + hz)}" '
+            f'size="{_v(0.5 * (xb - x0), hy, hz)}" mass="{M[0]:.4g}" {foot_fr} rgba="{col}"/>',
+            f'<body name="{p}toe_{side}" pos="{_v(xb, 0, zb + tz)}">',
+            f'<joint name="{p}toe_{side}" axis="0 -1 0" range="{_v(*t["range"])}" stiffness="{t["k"] * body_kg:.4g}" '
+            f'damping="{t["c"] * body_kg:.4g}" armature="0.002"/>',
+            f'<geom name="{p}toes_{side}" class="sole" type="box" pos="{_v(0.5 * (x1 - xb), 0, 0)}" '
+            f'size="{_v(0.5 * (x1 - xb), hy, tz)}" mass="{M[1]:.4g}" {foot_fr} rgba="{col}"/>',
+            '</body>']
+
+
 def _v(*xs) -> str:
     return " ".join(f"{x:.5g}" for x in xs)
 
@@ -236,8 +267,9 @@ def wrestler_xml(prefix: str, cfg: BodyConfig, pos=(0, 0, 0), yaw: float = 0.0,
                 limb("shin", side, "t_lower_limb", -0.02 * k, -0.38 * kl, 0.06 * sg["shin"], m("shin")),
                 f'<body name="{p}foot_{side}" pos="{_v(0, 0, -0.42*kl)}">',
                 *[_joint_xml(p, f"{j.name}_{side}", j, s, mods) for j in LEG[4:]],
-                f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
-                f'size="{_v(0.13*k, 0.055*sg["foot"], 0.035*k)}" {m("foot")} {foot_fr} rgba="{col}"/>',
+                *(_foot_xml(p, side, k, sg, M * frac["foot"], M, foot_fr, col) if TOES is not None else
+                  [f'<geom name="{p}foot_{side}" class="sole" type="box" pos="{_v(0.05*k, 0, -0.045*k)}" '
+                   f'size="{_v(0.13*k, 0.055*sg["foot"], 0.035*k)}" {m("foot")} {foot_fr} rgba="{col}"/>']),
                 f'<site name="{p}foot_{side}" pos="{_v(0.05*k, 0, -0.08*k)}" size="0.02"/>',
                 '</body></body></body>']
     xml.append('</body>')  # pelvis

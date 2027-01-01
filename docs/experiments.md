@@ -2304,3 +2304,46 @@ blow (25, 26). So the statue goes in as a curriculum, not at the gate: dial `str
 difficulty is at 1.3 on the live run (12-19), so it bites only once strike's difficulty drops below 1. Pinned at 1
 (helped, seeds 9300+): 3 of 30 won, B's tilt and motion the switch's to the decimal (the share's draw moves the
 episodes' later randomness, so not the same 6 seeds).
+
+## How low can the bodies squat? (2026-12-31)
+
+`scripts\squat_depth.py --ik` (no balance): feet set, soles flat, hips kept over the feet, the pelvis lowered through
+the wrestler's own IK until a joint stops it (`--free` solves the leg directly from several seeds, knees out / in /
+koshiwari, as a check on the IK: same answers). Hip height as a share of standing; the five eval bodies within 0.02.
+
+| stance | ankle stop 40 deg | 47 deg | what stops it |
+|---|---|---|---|
+| narrow (0.26 H, toes 25 deg out) | 0.70 (knee 96) | 0.60 (knee 110) | dorsiflexion; unlimited: 0.32 at the knee stop, needing 63 deg |
+| narrow, hips 5% H back | 0.51 | 0.26-0.42 | dorsiflexion; at 7.5-10% H back full depth whatever the ankle |
+| wide (0.45-0.55 H), toes 60-75 deg out | 0.36-0.45 | same | hip rotation's 40 deg internal end, eversion's 23 deg; 90 deg out: abduction's 92 deg end |
+
+A person squats heels-flat to full depth (knee 150-160 deg, hip ~0.25-0.3 of standing; Hemmerich et al. 2006) and
+heels-up to full depth whatever the ankle. So: sumo's wide stance is as deep as a person's (a koshiwari with thighs
+level is ~0.55 on these bodies); the gap is the narrow crouch (the 47 deg trial ankle_dorsi narrows it) and above all
+heel-up crouching, which the box sole can't do. The hip's internal-rotation end sits near the flex-abd-rot chain's
+singularity at 50-90 deg of abduction, so it may not be the human end: unchecked against van Arkel's data. Balance
+variants (the same script without `--ik`) showed the sim lets thighs pass into the belly (body.py `_excludes`) and
+calves into thighs, so depth there was set by the soft-tissue cap chosen, not by the body.
+
+## Toes: can the bodies crouch heel-up? (2026-12-31, prototype)
+
+`sumo/body.py TOES` (None everywhere; `scripts\toe_lab.py` sets it): the box sole split at the ball (73% of its
+length) into a rear foot and the toes on a passive hinge, spring to flat and damper, no motor, not in joint_list, the
+sole's outline, bottom and mass unchanged (goldens pass with it off). What the lab found:
+
+- **The physics of standing on the ball with a passive hinge.** The heel stays up only where each foot's load sits
+  ahead of its hinge by d = k alpha / (W / 2), the spring's torque over the load; nearer, the spring flattens the foot
+  (the first poses, centre of mass mid-toe: toes 57 -> 5 deg in 0.1 s, heel down). At k 0.2 N m/rad per kg (32 on the
+  median) a 50 deg heel lift balances the centre of mass mid-toe, and the centre of pressure moves only ~4 cm per
+  radian of toe extension: the ankle steers it only by changing the heel's height. The box sole heel-up is this with
+  k 0 and no toes (a pivot on its front edge, no range at all).
+- **Held in physics, it fell either way**: heel-up crouches at 0.72 / 0.55 / 0.44 of standing, joint targets frozen
+  or under a hand-written ankle loop (the ankles' targets moving with the centre of mass's offset and speed; it holds
+  plain standing), full effort, gains 0-20: 0 of 4 starts held on toes or on the box, down in 0.7-1.7 s, forward. The
+  knees sag ~10 deg under frozen targets heel-up, and 4 cm of centre-of-pressure travel per radian is little to steer
+  with. This doesn't say toes can't work: a policy is a far better balance controller than this loop. It says a
+  passive hinge gives the ankle little to steer with.
+- **A person's toes aren't passive when up on them**: flexor hallucis longus and the long toe flexors press the toes
+  into the ground, moving the centre of pressure along them directly; FHL also plantarflexes the ankle, so the two
+  work together. The candidate with no new action: a toe-flexor torque driven with the ankle's plantarflexion (its
+  activation or torque), on top of the spring.
